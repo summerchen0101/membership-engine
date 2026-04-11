@@ -77,7 +77,7 @@ export default function SubscribePage() {
         ))}
       </div>
 
-      <div className="relative mx-auto max-w-6xl space-y-10">
+      <div className="relative mx-auto max-w-[1040px] space-y-8">
         <header className="flex items-center justify-between gap-4">
           <p className='text-[1.9rem] font-semibold tracking-tight text-[#3c3b37] [font-family:"Iowan_Old_Style","Palatino_Linotype","Book_Antiqua",Georgia,serif]'>
             Nuts &amp; Co.
@@ -90,18 +90,18 @@ export default function SubscribePage() {
           </Link>
         </header>
 
-        <section className="relative overflow-hidden rounded-full bg-[#6351dc] px-5 py-3 text-sm font-semibold text-white shadow-[0_18px_40px_rgba(99,81,220,0.22)]">
+        <section className="relative overflow-hidden rounded-full bg-[#6351dc] px-5 py-2.5 text-[0.95rem] font-semibold text-white shadow-[0_18px_40px_rgba(99,81,220,0.22)]">
           <span>✦ 月訂制專屬方案</span>
         </section>
 
         <section className="max-w-4xl">
-          <p className="text-xl font-semibold tracking-tight text-[#6351dc] sm:text-2xl">健康習慣，輕鬆養成</p>
-          <h1 className="mt-8 max-w-3xl text-[3.4rem] font-black leading-[0.95] tracking-[-0.04em] text-[#171717] sm:text-[4.8rem]">
+          <p className="text-lg font-semibold tracking-tight text-[#6351dc] sm:text-[1.75rem]">健康習慣，輕鬆養成</p>
+          <h1 className="mt-7 max-w-3xl text-[2.95rem] font-black leading-[0.98] tracking-[-0.045em] text-[#171717] sm:text-[4rem]">
             每天吃堅果，
             <br />
             比你想的<span className="text-[#6351dc]">更省</span>
           </h1>
-          <p className="mt-7 max-w-2xl text-lg font-semibold leading-8 text-zinc-500 sm:text-[1.8rem] sm:leading-9">
+          <p className="mt-6 max-w-2xl text-[1.05rem] font-semibold leading-8 text-zinc-500 sm:text-[1.45rem] sm:leading-8">
             訂閱即省最高 {maxSavings ? formatMoney(maxSavings, "TWD", "zh-TW") : "驚喜折扣"}，再享額外加贈
             <br className="hidden sm:block" />
             輕享包每月到府，無壓力養成好習慣
@@ -114,7 +114,7 @@ export default function SubscribePage() {
           <p className="text-sm text-zinc-500">載入方案中…</p>
         ) : (
           <>
-            <section className="grid gap-4 lg:grid-cols-3">
+            <section className="grid gap-3 lg:grid-cols-3">
               {displayPlans.map((plan) => (
                 <SubscriptionPlanCard
                   key={plan.id}
@@ -129,11 +129,11 @@ export default function SubscribePage() {
             <div className="flex flex-col items-start gap-5">
               <a
                 href="#subscribe-form"
-                className="inline-flex items-center justify-center rounded-full bg-[#6351dc] px-9 py-5 text-2xl font-black tracking-tight text-white shadow-[0_18px_40px_rgba(99,81,220,0.28)] transition hover:bg-[#5543d4]"
+                className="inline-flex items-center justify-center rounded-full bg-[#6351dc] px-8 py-4 text-[1.9rem] font-black tracking-tight text-white shadow-[0_18px_40px_rgba(99,81,220,0.28)] transition hover:bg-[#5543d4]"
               >
                 立即訂閱 →
               </a>
-              <p className="text-lg font-semibold text-zinc-400">訂購 3 個月，額外再贈 2–10 包</p>
+              <p className="text-base font-semibold text-zinc-400">訂購3個月，額外再贈 2–10 包</p>
             </div>
 
             <section

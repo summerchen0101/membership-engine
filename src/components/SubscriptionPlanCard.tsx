@@ -32,7 +32,7 @@ export function SubscriptionPlanCard({
       type="button"
       onClick={onSelect}
       className={[
-        "relative flex w-full flex-col rounded-[24px] border bg-white px-5 pb-4 pt-5 text-left shadow-[0_12px_30px_rgba(36,26,77,0.06)] transition",
+        "relative flex w-full flex-col rounded-[22px] border bg-white px-6 pb-5 pt-5 text-left shadow-[0_10px_24px_rgba(36,26,77,0.06)] transition",
         recommended ? "pt-8" : "",
         selected
           ? "border-[#7568ef] bg-[#f4f1ff] ring-2 ring-[#7568ef]"
@@ -40,22 +40,24 @@ export function SubscriptionPlanCard({
       ].join(" ")}
     >
       {recommended && (
-        <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#6351dc] px-4 py-1 text-xs font-semibold text-white">
+        <span className="absolute left-1/2 top-0 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#6351dc] px-4 py-1 text-xs font-bold text-white">
           最受歡迎
         </span>
       )}
-      <span className="text-sm font-semibold text-zinc-500">{homepageCardEyebrow(plan)}</span>
-      <div className="mt-3 text-[2.1rem] font-black tracking-[-0.04em] text-zinc-900">
+      <span className="text-[0.9rem] font-bold tracking-[-0.02em] text-zinc-500 sm:text-[0.95rem]">
+        {homepageCardEyebrow(plan)}
+      </span>
+      <div className="mt-3 text-[2rem] font-black leading-none tracking-[-0.05em] text-zinc-900 sm:text-[2.25rem]">
         <span className="text-[#6351dc]">{packs ?? "?"}</span>包/月
       </div>
       {originalPrice != null ? (
-        <span className="mt-2 text-base font-semibold text-zinc-400 line-through">
+        <span className="mt-3 text-[0.9rem] font-semibold text-zinc-400 line-through">
           原價 {formatMoney(originalPrice, plan.currency, "zh-TW")}
         </span>
       ) : (
-        <span className="mt-2 text-sm font-semibold text-zinc-400">{plan.description ?? plan.name}</span>
+        <span className="mt-3 text-[0.9rem] font-semibold text-zinc-400">{plan.description ?? plan.name}</span>
       )}
-      <span className="mt-1 text-lg font-black text-[#6351dc]">
+      <span className="mt-1 text-[0.95rem] font-black tracking-[-0.02em] text-[#6351dc] sm:text-[1rem]">
         ↓ 省 {savings ?? formatMoney(plan.price_cents, plan.currency, "zh-TW")}
       </span>
     </button>
