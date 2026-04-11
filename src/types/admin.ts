@@ -121,6 +121,20 @@ export interface AdminCreditAdjustmentRow {
   created_at: string;
 }
 
+export interface AdminBillingJobRun {
+  id: string;
+  source: string;
+  dry_run: boolean;
+  started_at: string;
+  finished_at: string;
+  status: string;
+  processed_count: number;
+  billed_count: number;
+  skipped_count: number;
+  error_count: number;
+  summary: string | null;
+}
+
 export interface CreateAdminPlanBody {
   slug: string;
   name: string;

@@ -9,6 +9,7 @@ import {
 } from "@/lib/billing/billing-calculations";
 import { isSubscriptionBillingDue } from "@/lib/billing/billing-utils";
 import { notifyOrderCreatedEmail } from "@/lib/notifications";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { SupabaseBillingRepository } from "@/lib/billing/supabase-billing.repository";
 import type { BillingJobReport, SubscriptionBillingResult } from "@/types/billing-job";
 import type { Product, SubscriptionCycle } from "@/types/database";
@@ -23,6 +24,39 @@ function result(
   extra?: Partial<SubscriptionBillingResult>,
 ): SubscriptionBillingResult {
   return { subscription_id, outcome, ...extra };
+}
+
+async function recordBillingJobRun(
+  report: BillingJobReport,
+  source: "cron" | "admin_manual",
+): Promise<void> {
+  try {
+    const supabase = createServiceRoleClient();
+    const billedCount = report.results.filter((item) => item.outcome === "billed").length;
+    const errorCount = report.results.filter((item) => item.outcome === "error").length;
+    const skippedCount = report.results.length - billedCount - errorCount;
+    const summary = `掃描 ${report.processed_subscription_ids.length} 筆 / 成功 ${billedCount} / 略過 ${skippedCount} / 失敗 ${errorCount}`;
+    await supabase.from("billing_job_runs").insert({
+      source,
+      dry_run: report.dry_run,
+      started_at: report.as_of,
+      finished_at: new Date().toISOString(),
+      status: errorCount > 0 ? "partial" : "completed",
+      processed_count: report.processed_subscription_ids.length,
+      billed_count: billedCount,
+      skipped_count: skippedCount,
+      error_count: errorCount,
+      summary,
+      report,
+      created_at: new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error("[billing-job-runs] failed to persist", {
+      error: error instanceof Error ? error.message : String(error),
+      source,
+      asOf: report.as_of,
+    });
+  }
 }
 
 async function ensureCycle(
@@ -236,10 +270,12 @@ export async function runBillingJob(options: {
   asOf?: Date;
   dryRun?: boolean;
   repo?: BillingRepository;
+  source?: "cron" | "admin_manual";
 } = {}): Promise<BillingJobReport> {
   const asOf = options.asOf ?? new Date();
   const dryRun = options.dryRun === true;
   const repo = options.repo ?? getBillingRepository();
+  const source = options.source ?? "admin_manual";
 
   const active = await repo.listActiveSubscriptions();
   const dueIds = active
@@ -252,10 +288,12 @@ export async function runBillingJob(options: {
     results.push(await processSubscriptionForBilling(id, asOf, repo, { dryRun }));
   }
 
-  return {
+  const report = {
     as_of: asOf.toISOString(),
     dry_run: dryRun,
     processed_subscription_ids: dueIds,
     results,
   };
+  await recordBillingJobRun(report, source);
+  return report;
 }

@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   const dryRun = body?.dryRun !== false;
 
   try {
-    const report = await runBillingJob({ dryRun, asOf: new Date() });
+    const report = await runBillingJob({ dryRun, asOf: new Date(), source: "admin_manual" });
     return NextResponse.json(report);
   } catch (e) {
     const message = e instanceof Error ? e.message : "UNKNOWN";

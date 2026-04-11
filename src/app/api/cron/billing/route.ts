@@ -31,7 +31,7 @@ export async function POST(req: Request) {
       at: new Date().toISOString(),
       dryRun,
     });
-    const report = await runBillingJob({ dryRun });
+    const report = await runBillingJob({ dryRun, source: "cron" });
     console.info("[cron][billing] completed", {
       at: new Date().toISOString(),
       dryRun,

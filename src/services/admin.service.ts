@@ -1,5 +1,7 @@
 import {
   sbAdminAdjustUserCredit,
+  sbAdminGetLatestBillingJobRun,
+  sbAdminGetLatestLiveBillingJobRunToday,
   sbAdminListMembers,
   sbAdminListCredits,
   sbAdminListRecentCreditAdjustments,
@@ -18,6 +20,7 @@ import {
 import type {
   AdminMemberRow,
   AdminCreditAdjustmentRow,
+  AdminBillingJobRun,
   AdminCreditRow,
   AdminOrderDetail,
   AdminOrderRow,
@@ -76,6 +79,14 @@ export async function adminListCredits(): Promise<AdminCreditRow[]> {
 
 export async function adminListRecentCreditAdjustments(): Promise<AdminCreditAdjustmentRow[]> {
   return sbAdminListRecentCreditAdjustments();
+}
+
+export async function adminGetLatestBillingJobRun(): Promise<AdminBillingJobRun | null> {
+  return sbAdminGetLatestBillingJobRun();
+}
+
+export async function adminGetLatestLiveBillingJobRunToday(): Promise<AdminBillingJobRun | null> {
+  return sbAdminGetLatestLiveBillingJobRunToday();
 }
 
 export async function adminAdjustUserCredit(input: {

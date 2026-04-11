@@ -5,6 +5,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { addMonths } from "@/lib/time";
 import { nowIso } from "@/lib/time";
 import type {
+  AdminBillingJobRun,
   AdminMemberRow,
   AdminCreditAdjustmentRow,
   AdminCreditRow,
@@ -17,6 +18,36 @@ import type {
 } from "@/types/admin";
 import type { Order, UserCredit, UserCreditAdjustment } from "@/types/database";
 import { getOrderLineSnapshots } from "@/types/database";
+
+function startOfTaipeiDayIso(): string {
+  const now = new Date();
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Taipei",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const year = parts.find((part) => part.type === "year")?.value ?? "1970";
+  const month = parts.find((part) => part.type === "month")?.value ?? "01";
+  const day = parts.find((part) => part.type === "day")?.value ?? "01";
+  return new Date(`${year}-${month}-${day}T00:00:00+08:00`).toISOString();
+}
+
+function mapBillingJobRunRow(row: Record<string, unknown>): AdminBillingJobRun {
+  return {
+    id: row.id as string,
+    source: (row.source as string) ?? "unknown",
+    dry_run: (row.dry_run as boolean) ?? false,
+    started_at: row.started_at as string,
+    finished_at: row.finished_at as string,
+    status: (row.status as string) ?? "completed",
+    processed_count: (row.processed_count as number) ?? 0,
+    billed_count: (row.billed_count as number) ?? 0,
+    skipped_count: (row.skipped_count as number) ?? 0,
+    error_count: (row.error_count as number) ?? 0,
+    summary: (row.summary as string | null) ?? null,
+  };
+}
 
 export async function sbAdminListSubscriptions(): Promise<AdminSubscriptionRow[]> {
   const supabase = createServiceRoleClient();
@@ -413,6 +444,34 @@ export async function sbAdminListRecentCreditAdjustments(): Promise<AdminCreditA
       created_at: r.created_at as string,
     };
   });
+}
+
+export async function sbAdminGetLatestBillingJobRun(): Promise<AdminBillingJobRun | null> {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("billing_job_runs")
+    .select("id, source, dry_run, started_at, finished_at, status, processed_count, billed_count, skipped_count, error_count, summary")
+    .order("started_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  return mapBillingJobRunRow(data as Record<string, unknown>);
+}
+
+export async function sbAdminGetLatestLiveBillingJobRunToday(): Promise<AdminBillingJobRun | null> {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("billing_job_runs")
+    .select("id, source, dry_run, started_at, finished_at, status, processed_count, billed_count, skipped_count, error_count, summary")
+    .eq("dry_run", false)
+    .gte("started_at", startOfTaipeiDayIso())
+    .order("started_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  return mapBillingJobRunRow(data as Record<string, unknown>);
 }
 
 export async function sbAdminAdjustUserCredit(input: {

@@ -1,6 +1,15 @@
 import { TestBillingCard } from "@/components/admin/TestBillingCard";
+import {
+  adminGetLatestBillingJobRun,
+  adminGetLatestLiveBillingJobRunToday,
+} from "@/services/admin.service";
 
-export default function AdminTestBillingPage() {
+export default async function AdminTestBillingPage() {
+  const [latestRun, latestLiveRunToday] = await Promise.all([
+    adminGetLatestBillingJobRun(),
+    adminGetLatestLiveBillingJobRunToday(),
+  ]);
+
   return (
     <div className="space-y-6">
       <div>
@@ -8,7 +17,7 @@ export default function AdminTestBillingPage() {
         <p className="mt-1 text-sm text-zinc-500">手動檢查或執行今天的 billing job。</p>
       </div>
 
-      <TestBillingCard />
+      <TestBillingCard latestRun={latestRun} latestLiveRunToday={latestLiveRunToday} />
     </div>
   );
 }

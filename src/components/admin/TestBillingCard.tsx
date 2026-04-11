@@ -1,5 +1,7 @@
 "use client";
 
+import { formatDateTime } from "@/lib/date-display";
+import type { AdminBillingJobRun } from "@/types/admin";
 import { useState } from "react";
 
 type BillingResult = {
@@ -18,7 +20,13 @@ type BillingReport = {
   results: BillingResult[];
 };
 
-export function TestBillingCard() {
+export function TestBillingCard({
+  latestRun,
+  latestLiveRunToday,
+}: {
+  latestRun: AdminBillingJobRun | null;
+  latestLiveRunToday: AdminBillingJobRun | null;
+}) {
   const [busy, setBusy] = useState<"dry" | "live" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<BillingReport | null>(null);
@@ -45,6 +53,37 @@ export function TestBillingCard() {
 
   return (
     <div className="space-y-6">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+          <h2 className="text-base font-semibold text-zinc-900">最近一次執行</h2>
+          {latestRun ? (
+            <div className="mt-3 space-y-2 text-sm text-zinc-600">
+              <p>時間 {formatDateTime(latestRun.started_at)}</p>
+              <p>來源 {latestRun.source === "cron" ? "Cron" : "後台手動"}</p>
+              <p>模式 {latestRun.dry_run ? "Dry Run" : "正式執行"}</p>
+              <p>{latestRun.summary ?? "—"}</p>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm text-zinc-500">目前還沒有 billing 執行紀錄。</p>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+          <h2 className="text-base font-semibold text-zinc-900">今日正式執行狀態</h2>
+          {latestLiveRunToday ? (
+            <div className="mt-3 space-y-2 text-sm text-zinc-600">
+              <p>今天已執行</p>
+              <p>時間 {formatDateTime(latestLiveRunToday.started_at)}</p>
+              <p>{latestLiveRunToday.summary ?? "—"}</p>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm font-medium text-amber-700">
+              今天尚未偵測到正式 billing job，可先用手動執行補跑。
+            </p>
+          )}
+        </div>
+      </div>
+
       <div className="max-w-3xl rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
         <h2 className="text-lg font-semibold text-zinc-900">Billing 測試</h2>
         <p className="mt-1 text-sm leading-7 text-zinc-500">
