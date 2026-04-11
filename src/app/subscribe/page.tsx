@@ -153,7 +153,7 @@ export default function SubscribePage() {
                   </p>
                   <p className="mt-2 text-sm text-zinc-500">
                     {selectedPlan
-                      ? `每月配送數量（包）：${typeof selectedPlan.metadata?.packs_per_month === "number" ? selectedPlan.metadata.packs_per_month : "未設定"}`
+                      ? `${typeof selectedPlan.metadata?.packs_per_month === "number" ? selectedPlan.metadata.packs_per_month : "未設定"}包/月`
                       : "點上方方案卡即可切換。"}
                   </p>
                 </div>

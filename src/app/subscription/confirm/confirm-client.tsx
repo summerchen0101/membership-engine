@@ -3,6 +3,7 @@
 import { billingIntervalLabel, cycleStatusLabel } from "@/lib/admin-ui-labels";
 import { DEMO_SUBSCRIPTION_ID } from "@/lib/demo";
 import { formatMoney } from "@/lib/format-money";
+import { centsToYuanInputValue, yuanToCents } from "@/lib/twd-money";
 import { addonUnitPriceCents } from "@/lib/product-pricing";
 import type { GetSubscriptionConfirmResponse } from "@/types/api";
 import type { Product } from "@/types/database";
@@ -63,7 +64,7 @@ export function SubscriptionConfirmClient() {
     void load();
   }, [load]);
 
-  const planCurrency = data?.plan.currency ?? "USD";
+  const planCurrency = data?.plan.currency ?? "TWD";
   const available = data?.available_credit_cents ?? 0;
   const cycle = data?.cycle;
   const canEdit = cycle?.status === "pending";
@@ -275,19 +276,28 @@ export function SubscriptionConfirmClient() {
                           />
                         </label>
                         <label className="text-sm text-zinc-600">
-                          購物金折抵（此列最多 {formatMoney(lineMaxCents, p.currency)}）
+                          購物金折抵（元，此列最多 {formatMoney(lineMaxCents, p.currency)}）
                           <input
                             type="number"
                             min={0}
-                            max={lineMaxCents}
+                            max={lineMaxCents / 100}
+                            step="0.01"
                             disabled={!canEdit || busy || q <= 0}
-                            value={q <= 0 ? 0 : creditCents}
+                            value={(() => {
+                              if (q <= 0) return "";
+                              const c = Math.min(creditCents, lineMaxCents);
+                              return c === 0 ? "0" : centsToYuanInputValue(c);
+                            })()}
                             onChange={(e) => {
-                              const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
-                              setCreditByProduct((m) => ({
-                                ...m,
-                                [p.id]: Math.min(n, lineMaxCents),
-                              }));
+                              const raw = e.target.value.trim();
+                              if (raw === "") {
+                                setCreditByProduct((m) => ({ ...m, [p.id]: 0 }));
+                                return;
+                              }
+                              const yuan = Number.parseFloat(raw.replace(/,/g, ""));
+                              if (!Number.isFinite(yuan) || yuan < 0) return;
+                              const cents = Math.min(yuanToCents(yuan), lineMaxCents);
+                              setCreditByProduct((m) => ({ ...m, [p.id]: cents }));
                             }}
                             className="ml-2 w-full rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-right text-zinc-900 disabled:opacity-50"
                           />

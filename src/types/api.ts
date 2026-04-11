@@ -130,9 +130,9 @@ export interface PutCategoryBody {
 
 export interface PostProductBody {
   name: string;
-  /** List / base price in cents (aligns with DB `price_cents`). */
+  /** 標準售價（新台幣／元）；API 會換算為分寫入 `price_cents`。 */
   price: number;
-  /** Add-on selling price in cents; defaults to `price`. */
+  /** 加購價（元）；未送則與 `price` 相同。 */
   addon_price?: number;
   sku?: string;
   currency?: string;
@@ -145,6 +145,7 @@ export interface PostProductBody {
 
 export interface PutProductBody {
   name?: string;
+  /** 元 → 內部換算為分 */
   price?: number;
   addon_price?: number;
   is_addon_allowed?: boolean;

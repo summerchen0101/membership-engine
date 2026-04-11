@@ -4,6 +4,7 @@ import { AdminListToolbar } from "@/components/admin/AdminListToolbar";
 import { AdminModal } from "@/components/admin/AdminModal";
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
 import { formatMoney } from "@/lib/format-money";
+import { yuanToCents } from "@/lib/twd-money";
 import type { AdminCreditAdjustmentRow, AdminCreditRow } from "@/types/admin";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -187,15 +188,19 @@ function CreditAdjustForm({
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
-    const d = Math.trunc(Number(delta) || 0);
-    if (d === 0) return;
+    const yuan = Number.parseFloat(delta.replace(/,/g, "").trim());
+    if (!Number.isFinite(yuan) || yuan === 0) return;
     setBusy(true);
     onError(null);
     try {
       const res = await fetch("/api/admin/credits", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user_id: row.user_id, delta_cents: d, reason: reason.trim() }),
+        body: JSON.stringify({
+          user_id: row.user_id,
+          delta_cents: yuanToCents(yuan),
+          reason: reason.trim(),
+        }),
       });
       const data = (await res.json()) as {
         credit?: { user_id: string; balance_cents: number; updated_at: string };
@@ -218,9 +223,10 @@ function CreditAdjustForm({
         目前餘額：<span className="font-semibold text-zinc-900">{formatMoney(row.balance_cents, "TWD")}</span>
       </p>
       <label className="block text-xs font-medium text-zinc-600">
-        調整金額（分；正數為增加，負數為減少）
+        調整金額（新台幣／元；正數為增加，負數為減少）
         <input
           type="number"
+          step="0.01"
           value={delta}
           onChange={(e) => setDelta(e.target.value)}
           disabled={busy}
@@ -247,7 +253,7 @@ function CreditAdjustForm({
         </button>
         <button
           type="button"
-          disabled={busy || Math.trunc(Number(delta) || 0) === 0}
+          disabled={busy || Number.parseFloat(delta.replace(/,/g, "") || "0") === 0}
           onClick={() => void submit()}
           className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
         >

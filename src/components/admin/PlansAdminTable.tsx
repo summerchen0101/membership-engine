@@ -5,6 +5,7 @@ import { AdminModal } from "@/components/admin/AdminModal";
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
 import { billingIntervalLabel } from "@/lib/admin-ui-labels";
 import { formatMoney } from "@/lib/format-money";
+import { centsToYuanInputValue, yuanToCents } from "@/lib/twd-money";
 import type { SubscriptionPlan } from "@/types/database";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -173,7 +174,7 @@ function PlanForm({
 }) {
   const [slug, setSlug] = useState(plan?.slug ?? "");
   const [name, setName] = useState(plan?.name ?? "");
-  const [priceCents, setPriceCents] = useState(plan ? String(plan.price_cents) : "");
+  const [priceYuan, setPriceYuan] = useState(plan ? centsToYuanInputValue(plan.price_cents) : "");
   const [interval, setInterval] = useState<SubscriptionPlan["billing_interval"]>(
     plan?.billing_interval ?? "month",
   );
@@ -187,9 +188,9 @@ function PlanForm({
       ? String(plan.metadata.homepage_slot)
       : "",
   );
-  const [originalPriceCents, setOriginalPriceCents] = useState(
+  const [originalPriceYuan, setOriginalPriceYuan] = useState(
     plan && typeof plan.metadata?.original_price_cents === "number"
-      ? String(plan.metadata.original_price_cents)
+      ? centsToYuanInputValue(plan.metadata.original_price_cents as number)
       : "",
   );
   const [cardEyebrow, setCardEyebrow] = useState(
@@ -202,7 +203,7 @@ function PlanForm({
   useEffect(() => {
     setSlug(plan?.slug ?? "");
     setName(plan?.name ?? "");
-    setPriceCents(plan ? String(plan.price_cents) : "");
+    setPriceYuan(plan ? centsToYuanInputValue(plan.price_cents) : "");
     setInterval(plan?.billing_interval ?? "month");
     setPacks(
       plan && typeof plan.metadata?.packs_per_month === "number"
@@ -214,9 +215,9 @@ function PlanForm({
         ? String(plan.metadata.homepage_slot)
         : "",
     );
-    setOriginalPriceCents(
+    setOriginalPriceYuan(
       plan && typeof plan.metadata?.original_price_cents === "number"
-        ? String(plan.metadata.original_price_cents)
+        ? centsToYuanInputValue(plan.metadata.original_price_cents as number)
         : "",
     );
     setCardEyebrow(plan && typeof plan.metadata?.card_eyebrow === "string" ? plan.metadata.card_eyebrow : "");
@@ -227,18 +228,25 @@ function PlanForm({
   const submit = async () => {
     const s = slug.trim();
     const n = name.trim();
-    const price = Math.max(0, Math.floor(Number(priceCents) || 0));
     if (!s || !n) {
       onError("請填寫網址代碼與方案名稱");
       return;
     }
+    if (priceYuan.trim() === "") {
+      onError("請填寫每期金額（元）");
+      return;
+    }
+    const priceNum = Number.parseFloat(priceYuan.replace(/,/g, ""));
+    if (!Number.isFinite(priceNum) || priceNum < 0) {
+      onError("請填寫有效的每期金額（元）");
+      return;
+    }
+    const priceCents = yuanToCents(priceYuan);
     const packsVal = packs.trim() === "" ? null : Math.max(0, Math.floor(Number(packs) || 0));
     const homepageSlotVal =
       homepageSlot.trim() === "" ? null : Math.max(1, Math.floor(Number(homepageSlot) || 1));
     const originalPriceVal =
-      originalPriceCents.trim() === ""
-        ? null
-        : Math.max(0, Math.floor(Number(originalPriceCents) || 0));
+      originalPriceYuan.trim() === "" ? null : yuanToCents(originalPriceYuan);
     setBusy(true);
     onError(null);
     try {
@@ -249,7 +257,7 @@ function PlanForm({
           body: JSON.stringify({
             slug: s,
             name: n,
-            price_cents: price,
+            price_cents: priceCents,
             billing_interval: interval,
             packs_per_month: packsVal,
             homepage_slot: homepageSlotVal,
@@ -274,7 +282,7 @@ function PlanForm({
         body: JSON.stringify({
           slug: s,
           name: n,
-          price_cents: price,
+          price_cents: priceCents,
           billing_interval: interval,
           packs_per_month: packsVal,
           homepage_slot: homepageSlotVal,
@@ -297,9 +305,7 @@ function PlanForm({
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-zinc-500">
-        金額顯示會以<strong className="text-zinc-700">元</strong>呈現；欄位輸入仍使用 cents（例如 990 元請填 99000）。
-      </p>
+      <p className="text-xs text-zinc-500">金額請以<strong className="text-zinc-700">新台幣／元</strong>填寫（可含小數，例如 99.5）。</p>
       <label className="block text-xs font-medium text-zinc-600">
         網址代碼（英文小寫、連字號，用於系統辨識）
         <input
@@ -314,12 +320,13 @@ function PlanForm({
         <input value={name} onChange={(e) => setName(e.target.value)} disabled={busy} className={fieldClass} />
       </label>
       <label className="block text-xs font-medium text-zinc-600">
-        每期金額（分）
+        每期金額（新台幣／元）
         <input
           type="number"
           min={0}
-          value={priceCents}
-          onChange={(e) => setPriceCents(e.target.value)}
+          step="0.01"
+          value={priceYuan}
+          onChange={(e) => setPriceYuan(e.target.value)}
           disabled={busy}
           className={`${fieldClass} font-mono`}
         />
@@ -371,15 +378,16 @@ function PlanForm({
         />
       </label>
       <label className="block text-xs font-medium text-zinc-600">
-        原價（選填，首頁會顯示刪除線與省下金額）
+        原價（選填，新台幣／元；首頁會顯示刪除線與省下金額）
         <input
           type="number"
           min={0}
-          value={originalPriceCents}
-          onChange={(e) => setOriginalPriceCents(e.target.value)}
+          step="0.01"
+          value={originalPriceYuan}
+          onChange={(e) => setOriginalPriceYuan(e.target.value)}
           disabled={busy}
           className={`${fieldClass} font-mono`}
-          placeholder="例如 110000"
+          placeholder="例如 1100"
         />
       </label>
       <label className="flex items-center gap-2 text-sm text-zinc-700">

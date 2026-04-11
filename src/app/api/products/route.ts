@@ -1,4 +1,5 @@
 import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
+import { yuanToCents } from "@/lib/twd-money";
 import { createProduct, listPublicProducts } from "@/services/products.service";
 import type { GetProductsResponse, PostProductBody } from "@/types/api";
 import { NextResponse } from "next/server";
@@ -27,14 +28,20 @@ export async function POST(req: Request) {
   if (!body?.name?.trim()) {
     return NextResponse.json({ error: "name is required" }, { status: 400 });
   }
-  if (body.price === undefined || !Number.isFinite(body.price) || body.price < 0) {
-    return NextResponse.json({ error: "price (cents) is required" }, { status: 400 });
+  if (body.price === undefined || typeof body.price !== "number" || !Number.isFinite(body.price) || body.price < 0) {
+    return NextResponse.json({ error: "請提供有效的標準售價（元）" }, { status: 400 });
+  }
+  if (
+    body.addon_price !== undefined &&
+    (typeof body.addon_price !== "number" || !Number.isFinite(body.addon_price) || body.addon_price < 0)
+  ) {
+    return NextResponse.json({ error: "請提供有效的加購價（元）" }, { status: 400 });
   }
 
   try {
-    const price_cents = Math.floor(body.price);
+    const price_cents = yuanToCents(body.price);
     const addon_price_cents =
-      body.addon_price !== undefined ? Math.floor(body.addon_price) : undefined;
+      body.addon_price !== undefined ? yuanToCents(body.addon_price) : undefined;
     const product = await createProduct({
       name: body.name.trim(),
       sku: body.sku,

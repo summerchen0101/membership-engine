@@ -45,9 +45,8 @@ export function SubscriptionPlanCard({
         </span>
       )}
       <span className="text-sm font-semibold text-zinc-500">{homepageCardEyebrow(plan)}</span>
-      <div className="mt-3 flex items-end gap-2">
-        <span className="text-[2.1rem] font-black tracking-[-0.04em] text-[#6351dc]">{packs ?? "?"}</span>
-        <span className="pb-1 text-[1.15rem] font-black tracking-[-0.02em] text-zinc-900">每月配送數量（包）</span>
+      <div className="mt-3 text-[2.1rem] font-black tracking-[-0.04em] text-zinc-900">
+        <span className="text-[#6351dc]">{packs ?? "?"}</span>包/月
       </div>
       {originalPrice != null ? (
         <span className="mt-2 text-base font-semibold text-zinc-400 line-through">

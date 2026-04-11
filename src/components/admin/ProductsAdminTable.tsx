@@ -4,6 +4,7 @@ import { AdminListToolbar } from "@/components/admin/AdminListToolbar";
 import { AdminModal } from "@/components/admin/AdminModal";
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
 import { formatMoney } from "@/lib/format-money";
+import { centsToYuanInputValue } from "@/lib/twd-money";
 import type { Product, ProductCategory } from "@/types/database";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
@@ -178,12 +179,23 @@ function ProductCreateForm({
 
   const submit = async () => {
     const n = name.trim();
-    const p = Math.floor(Number(price) || 0);
-    if (!n || p < 0) {
-      onError("請填寫商品名稱與標準售價");
+    if (!n) {
+      onError("請填寫商品名稱");
       return;
     }
-    const ap = addonPrice.trim() === "" ? p : Math.max(0, Math.floor(Number(addonPrice) || 0));
+    if (price.trim() === "") {
+      onError("請填寫標準售價（元）");
+      return;
+    }
+    const baseYuan = Number.parseFloat(price.replace(/,/g, ""));
+    if (!Number.isFinite(baseYuan) || baseYuan < 0) {
+      onError("請填寫有效的標準售價（元）");
+      return;
+    }
+    const addonYuan =
+      addonPrice.trim() === ""
+        ? baseYuan
+        : Math.max(0, Number.parseFloat(addonPrice.replace(/,/g, "")) || 0);
     setBusy(true);
     try {
       const res = await fetch("/api/products", {
@@ -191,8 +203,9 @@ function ProductCreateForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: n,
-          price: p,
-          addon_price: ap,
+          price: baseYuan,
+          addon_price: addonYuan,
+          currency: "TWD",
           category_id: categoryId || null,
           is_addon_allowed: allowed,
           is_active: true,
@@ -216,20 +229,22 @@ function ProductCreateForm({
         <input value={name} onChange={(e) => setName(e.target.value)} className={fieldClass} />
       </label>
       <label className="block text-xs font-medium text-zinc-600">
-        標準售價（新台幣，以分為單位）
+        標準售價（新台幣／元）
         <input
           type="number"
           min={0}
+          step="0.01"
           value={price}
           onChange={(e) => setPrice(e.target.value)}
           className={`${fieldClass} font-mono`}
         />
       </label>
       <label className="block text-xs font-medium text-zinc-600">
-        加購價（分；留空則與標準售價相同）
+        加購價（元；留空則與標準售價相同）
         <input
           type="number"
           min={0}
+          step="0.01"
           value={addonPrice}
           onChange={(e) => setAddonPrice(e.target.value)}
           className={`${fieldClass} font-mono`}
@@ -285,27 +300,34 @@ function ProductEditForm({
   onSaved: (p: Product) => void;
   onError: (msg: string) => void;
 }) {
-  const [addonPrice, setAddonPrice] = useState(String(product.addon_price_cents ?? product.price_cents));
+  const [addonPrice, setAddonPrice] = useState(
+    centsToYuanInputValue(product.addon_price_cents ?? product.price_cents),
+  );
   const [categoryId, setCategoryId] = useState(product.category_id ?? "");
   const [allowed, setAllowed] = useState(product.is_addon_allowed);
   const [active, setActive] = useState(product.active);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setAddonPrice(String(product.addon_price_cents ?? product.price_cents));
+    setAddonPrice(centsToYuanInputValue(product.addon_price_cents ?? product.price_cents));
     setCategoryId(product.category_id ?? "");
     setAllowed(product.is_addon_allowed);
     setActive(product.active);
   }, [product]);
 
   const submit = async () => {
+    const addonYuan = Number.parseFloat(String(addonPrice).replace(/,/g, ""));
+    if (!Number.isFinite(addonYuan) || addonYuan < 0) {
+      onError("請填寫有效的加購價（元）");
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch(`/api/products/${product.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          addon_price: Math.max(0, Math.floor(Number(addonPrice) || 0)),
+          addon_price: addonYuan,
           is_addon_allowed: allowed,
           category_id: categoryId || null,
           is_active: active,
@@ -329,10 +351,11 @@ function ProductEditForm({
         <span className="ml-2 font-mono text-xs text-zinc-500">{product.sku}</span>
       </p>
       <label className="block text-xs font-medium text-zinc-600">
-        加購價（分）
+        加購價（新台幣／元）
         <input
           type="number"
           min={0}
+          step="0.01"
           value={addonPrice}
           onChange={(e) => setAddonPrice(e.target.value)}
           className={`${fieldClass} font-mono`}
