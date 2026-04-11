@@ -1,0 +1,210 @@
+import type { BillingRepository } from "@/lib/billing/billing-repository.interface";
+import {
+  buildOrderLineSnapshots,
+  computeCreditAppliedCents,
+  computeOrderTotalCents,
+  creditRequestedFromCycleMetadata,
+  sumLineTotals,
+} from "@/lib/billing/billing-calculations";
+import { isSubscriptionBillingDue } from "@/lib/billing/billing-utils";
+import { MockBillingRepository } from "@/lib/billing/mock-billing.repository";
+import { SupabaseBillingRepository } from "@/lib/billing/supabase-billing.repository";
+import { isMockDb } from "@/lib/env";
+import type { BillingJobReport, SubscriptionBillingResult } from "@/types/billing-job";
+import type { Product, SubscriptionCycle } from "@/types/database";
+
+export function getBillingRepository(): BillingRepository {
+  if (isMockDb()) {
+    return new MockBillingRepository();
+  }
+  return new SupabaseBillingRepository();
+}
+
+function result(
+  subscription_id: string,
+  outcome: SubscriptionBillingResult["outcome"],
+  extra?: Partial<SubscriptionBillingResult>,
+): SubscriptionBillingResult {
+  return { subscription_id, outcome, ...extra };
+}
+
+async function ensureCycle(
+  repo: BillingRepository,
+  subscriptionId: string,
+  billingAt: string,
+  periodStart: string,
+  periodEnd: string,
+): Promise<SubscriptionCycle> {
+  const existing = await repo.findCycleBySubscriptionAndBillingAt(subscriptionId, billingAt);
+  if (existing) return existing;
+  return repo.createCycle({
+    subscription_id: subscriptionId,
+    billing_at: billingAt,
+    period_start: periodStart,
+    period_end: periodEnd,
+  });
+}
+
+async function prefetchProductsForAddons(
+  repo: BillingRepository,
+  addonProductIds: string[],
+): Promise<Map<string, Product>> {
+  const map = new Map<string, Product>();
+  for (const id of addonProductIds) {
+    if (map.has(id)) continue;
+    const p = await repo.getProduct(id);
+    if (p) map.set(id, p);
+  }
+  return map;
+}
+
+/**
+ * 單一訂閱的開單流程（可獨立測試 / 手動重跑）。
+ *
+ * 1. 到期檢查（next_billing_at 落在 asOf 當日或之前，UTC）
+ * 2. 取得或建立 cycle（pending）
+ * 3. 防重：同 cycle 已有 order → skip
+ * 4. pending → confirmed（billing job）
+ * 5. 組 line items（plan + subscription_addons）
+ * 6. 金額：subtotal − credit（clamp ≥ 0）
+ * 7. 建立 order + order_items（由 repository 實作）
+ * 8. cycle → billed、推進 next_billing_at
+ */
+export async function processSubscriptionForBilling(
+  subscriptionId: string,
+  asOf: Date,
+  repo: BillingRepository,
+  options: { dryRun?: boolean } = {},
+): Promise<SubscriptionBillingResult> {
+  const dryRun = options.dryRun === true;
+
+  try {
+    const ctx = await repo.getSubscriptionBillingContext(subscriptionId);
+    if (!ctx) {
+      return result(subscriptionId, "skipped_no_plan", { message: "Missing subscription or plan" });
+    }
+
+    if (ctx.subscription.status !== "active") {
+      return result(subscriptionId, "skipped_inactive");
+    }
+
+    const billingAt = ctx.subscription.next_billing_at;
+    if (!isSubscriptionBillingDue(billingAt, asOf)) {
+      return result(subscriptionId, "skipped_not_due");
+    }
+
+    let cycle = await ensureCycle(
+      repo,
+      subscriptionId,
+      billingAt,
+      ctx.subscription.current_period_start,
+      ctx.subscription.current_period_end,
+    );
+
+    if (cycle.status === "billed" || cycle.status === "skipped") {
+      return result(subscriptionId, "skipped_cycle_billed", { cycle_id: cycle.id });
+    }
+
+    if (await repo.orderExistsForCycle(cycle.id)) {
+      return result(subscriptionId, "skipped_duplicate_order", {
+        cycle_id: cycle.id,
+        message: "Order already exists for this billing cycle",
+      });
+    }
+
+    await repo.confirmCycleFromBillingJob(cycle.id);
+    const refreshed = await repo.getCycleById(cycle.id);
+    if (!refreshed) {
+      return result(subscriptionId, "error", { message: "Cycle missing after confirm" });
+    }
+    cycle = refreshed;
+
+    if (cycle.status === "pending") {
+      return result(subscriptionId, "error", {
+        cycle_id: cycle.id,
+        message: "Cycle still pending after billing-job confirm",
+      });
+    }
+
+    const addons = await repo.listAddonsForCycle(cycle.id);
+    const productById = await prefetchProductsForAddons(
+      repo,
+      addons.map((a) => a.product_id),
+    );
+    const lines = buildOrderLineSnapshots(ctx.plan, addons, (id) => productById.get(id));
+
+    const subtotal = sumLineTotals(lines);
+    const balance = await repo.getCreditBalanceCents(ctx.user_id);
+    const requested = creditRequestedFromCycleMetadata(cycle.metadata);
+    const creditApplied = computeCreditAppliedCents(balance, subtotal, requested);
+    const total = computeOrderTotalCents(subtotal, creditApplied);
+
+    if (dryRun) {
+      return result(subscriptionId, "dry_run_preview", {
+        cycle_id: cycle.id,
+        message: `total=${total} subtotal=${subtotal} credit=${creditApplied} lines=${lines.length}`,
+      });
+    }
+
+    const order = await repo.createOrderWithItems({
+      subscription_cycle_id: cycle.id,
+      user_id: ctx.user_id,
+      lines,
+      subtotal_cents: subtotal,
+      credit_applied_cents: creditApplied,
+      total_cents: total,
+      currency: ctx.plan.currency,
+      subscription_id: subscriptionId,
+    });
+
+    if (creditApplied > 0) {
+      await repo.applyCreditDeduction(ctx.user_id, creditApplied);
+    }
+
+    await repo.markCycleBilled(cycle.id);
+    await repo.advanceSubscriptionBilling({
+      subscription_id: subscriptionId,
+      billing_interval: ctx.plan.billing_interval,
+      current_period_end: ctx.subscription.current_period_end,
+    });
+
+    return result(subscriptionId, "billed", {
+      order_id: order.id,
+      cycle_id: cycle.id,
+    });
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    return result(subscriptionId, "error", { message });
+  }
+}
+
+/**
+ * 每日排程：處理所有「已到期」的 active subscriptions。
+ */
+export async function runBillingJob(options: {
+  asOf?: Date;
+  dryRun?: boolean;
+  repo?: BillingRepository;
+} = {}): Promise<BillingJobReport> {
+  const asOf = options.asOf ?? new Date();
+  const dryRun = options.dryRun === true;
+  const repo = options.repo ?? getBillingRepository();
+
+  const active = await repo.listActiveSubscriptions();
+  const dueIds = active
+    .filter((s) => isSubscriptionBillingDue(s.next_billing_at, asOf))
+    .map((s) => s.id)
+    .sort();
+
+  const results: SubscriptionBillingResult[] = [];
+  for (const id of dueIds) {
+    results.push(await processSubscriptionForBilling(id, asOf, repo, { dryRun }));
+  }
+
+  return {
+    as_of: asOf.toISOString(),
+    dry_run: dryRun,
+    processed_subscription_ids: dueIds,
+    results,
+  };
+}
