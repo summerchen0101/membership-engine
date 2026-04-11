@@ -4,6 +4,7 @@ import { AdminListToolbar } from "@/components/admin/AdminListToolbar";
 import { AdminModal } from "@/components/admin/AdminModal";
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
 import { subscriptionStatusLabel } from "@/lib/admin-ui-labels";
+import { dateInputValueToIso, formatDateYmd, isoToDateInputValue } from "@/lib/date-display";
 import type { AdminSubscriptionRow, AdminPlanRow } from "@/types/admin";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -38,7 +39,7 @@ export function SubscriptionsAdminList({ rows: initialRows, plans, initialSearch
           <tr>
             <AdminTh>會員</AdminTh>
             <AdminTh>方案</AdminTh>
-            <AdminTh>起訂日</AdminTh>
+            <AdminTh>訂閱日</AdminTh>
             <AdminTh>本期建單日</AdminTh>
             <AdminTh>下期建單日</AdminTh>
             <AdminTh>加購品項</AdminTh>
@@ -62,10 +63,10 @@ export function SubscriptionsAdminList({ rows: initialRows, plans, initialSearch
                   <span className="text-xs text-zinc-500">{r.user_email ?? "—"}</span>
                 </AdminTd>
                 <AdminTd>{r.plan_name}</AdminTd>
-                <AdminTd className="font-mono text-xs">{r.started_at}</AdminTd>
-                <AdminTd className="font-mono text-xs">{r.current_billing_at}</AdminTd>
-                <AdminTd className="font-mono text-xs">{r.next_billing_at}</AdminTd>
-                <AdminTd>{r.addon_summary}</AdminTd>
+                <AdminTd className="font-mono text-xs">{formatDateYmd(r.started_at)}</AdminTd>
+                <AdminTd className="font-mono text-xs">{formatDateYmd(r.current_billing_at)}</AdminTd>
+                <AdminTd className="font-mono text-xs">{formatDateYmd(r.next_billing_at)}</AdminTd>
+                <AdminTd>{r.addon_summary === "—" ? "無" : "有"}</AdminTd>
                 <AdminTd>
                   <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium">
                     {subscriptionStatusLabel(r.status)}
@@ -74,7 +75,7 @@ export function SubscriptionsAdminList({ rows: initialRows, plans, initialSearch
                 <AdminTd>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => setEditing(r)} className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50">調整訂閱</button>
-                    <Link href={`/admin/members?q=${encodeURIComponent(r.user_email ?? r.user_name)}`} className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800">查看會員</Link>
+                    <Link href={`/admin/subscriptions/${r.id}`} className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800">查看</Link>
                   </div>
                 </AdminTd>
               </tr>
@@ -92,7 +93,7 @@ export function SubscriptionsAdminList({ rows: initialRows, plans, initialSearch
 function EditSubscriptionForm({ row, plans, onDone }: { row: AdminSubscriptionRow; plans: AdminPlanRow[]; onDone: () => void }) {
   const [planId, setPlanId] = useState(row.plan_id);
   const [status, setStatus] = useState(row.status);
-  const [nextBillingAt, setNextBillingAt] = useState(row.current_billing_at.slice(0, 16));
+  const [nextBillingAt, setNextBillingAt] = useState(isoToDateInputValue(row.current_billing_at));
   const [busy, setBusy] = useState(false);
   return (
     <div className="space-y-4">
@@ -109,11 +110,11 @@ function EditSubscriptionForm({ row, plans, onDone }: { row: AdminSubscriptionRo
         </select>
       </label>
       <label className="block text-xs font-medium text-zinc-600">本期建單日
-        <input type="datetime-local" value={nextBillingAt} onChange={(e) => setNextBillingAt(e.target.value)} className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm" />
+        <input type="date" value={nextBillingAt} onChange={(e) => setNextBillingAt(e.target.value)} className="mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm" />
       </label>
       <button type="button" disabled={busy} onClick={async () => {
         setBusy(true);
-        await fetch(`/api/admin/subscriptions/${row.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan_id: planId, status, next_billing_at: new Date(nextBillingAt).toISOString() }) });
+        await fetch(`/api/admin/subscriptions/${row.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan_id: planId, status, next_billing_at: dateInputValueToIso(nextBillingAt) }) });
         setBusy(false);
         onDone();
       }} className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">儲存變更</button>

@@ -8,6 +8,7 @@ import {
   formatAdminCreditReason,
   type AdminCreditReasonCode,
 } from "@/lib/admin-credit-reasons";
+import { formatDateYmd } from "@/lib/date-display";
 import { formatMoney } from "@/lib/format-money";
 import { yuanToCents } from "@/lib/twd-money";
 import type { AdminCreditAdjustmentRow, AdminCreditRow } from "@/types/admin";
@@ -93,7 +94,7 @@ export function CreditsAdminTable({
                 </AdminTd>
                 <AdminTd>{formatMoney(row.balance_cents, "TWD")}</AdminTd>
                 <AdminTd className="font-mono text-xs text-zinc-600">
-                  {row.updated_at}
+                  {formatDateYmd(row.updated_at)}
                 </AdminTd>
                 <AdminTd>
                   <button
@@ -142,7 +143,7 @@ export function CreditsAdminTable({
                 </AdminTd>
                 <AdminTd>{formatAdminCreditReason(row.reason)}</AdminTd>
                 <AdminTd className="font-mono text-xs">
-                  {row.created_at}
+                  {formatDateYmd(row.created_at)}
                 </AdminTd>
               </tr>
             ))}

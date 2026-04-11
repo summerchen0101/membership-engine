@@ -73,7 +73,7 @@ export async function sbCreateSubscription(input: {
 
   const planRow = mapPlanRow(plan as Record<string, unknown>);
   const t = nowIso();
-  const nb = input.next_billing_at ?? addDays(t, 2);
+  const nb = input.next_billing_at ?? t;
   const periodStart = addMonths(nb, -monthsForInterval(planRow.billing_interval));
 
   const { data: sub, error: se } = await supabase

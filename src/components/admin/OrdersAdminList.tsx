@@ -4,6 +4,7 @@ import { AdminListToolbar } from "@/components/admin/AdminListToolbar";
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
 import { formatMoney } from "@/lib/format-money";
 import { orderStatusLabel } from "@/lib/admin-ui-labels";
+import { formatDateYmd } from "@/lib/date-display";
 import type { AdminOrderRow } from "@/types/admin";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -63,7 +64,7 @@ export function OrdersAdminList({ rows: initialRows }: Props) {
                     {orderStatusLabel(r.status)}
                   </span>
                 </AdminTd>
-                <AdminTd className="font-mono text-xs text-zinc-600">{r.created_at}</AdminTd>
+                <AdminTd className="font-mono text-xs text-zinc-600">{formatDateYmd(r.created_at)}</AdminTd>
               </tr>
             ))
           )}

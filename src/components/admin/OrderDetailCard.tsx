@@ -1,5 +1,6 @@
 import { formatMoney } from "@/lib/format-money";
 import { orderStatusLabel } from "@/lib/admin-ui-labels";
+import { formatDateYmd } from "@/lib/date-display";
 import type { AdminOrderDetail } from "@/types/admin";
 
 type Props = { order: AdminOrderDetail };
@@ -25,10 +26,10 @@ export function OrderDetailCard({ order }: Props) {
             {formatMoney(order.credit_applied_cents, order.currency)} · 應付{" "}
             <span className="font-semibold">{formatMoney(order.total_cents, order.currency)}</span>
           </p>
-          <p className="text-sm text-zinc-500">建立 {order.created_at}</p>
+          <p className="text-sm text-zinc-500">建立 {formatDateYmd(order.created_at)}</p>
           {order.shipped_at ? (
             <p className="text-sm text-zinc-500">
-              已出貨 {order.shipped_at} · 追蹤 {order.tracking_number ?? "—"}
+              已出貨 {formatDateYmd(order.shipped_at)} · 追蹤 {order.tracking_number ?? "—"}
             </p>
           ) : null}
         </div>

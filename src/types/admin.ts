@@ -20,6 +20,13 @@ export interface AdminSubscriptionRow {
   addon_summary: string;
 }
 
+export interface AdminSubscriptionDetail extends AdminSubscriptionRow {
+  user_phone: string | null;
+  user_address: string | null;
+  user_credit_balance_cents: number;
+  addon_items: string[];
+}
+
 export interface AdminMemberRow {
   id: string;
   display_name: string;

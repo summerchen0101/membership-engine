@@ -12,6 +12,7 @@ import type {
   AdminOrderRow,
   AdminPlanRow,
   AdminShipmentRow,
+  AdminSubscriptionDetail,
   AdminSubscriptionRow,
 } from "@/types/admin";
 import type { Order, UserCredit, UserCreditAdjustment } from "@/types/database";
@@ -90,6 +91,75 @@ export async function sbAdminUpdateSubscription(
   const { data, error } = await supabase.from("subscriptions").update(updates).eq("id", id).select("id");
   if (error) throw new Error(error.message);
   return (data?.length ?? 0) > 0;
+}
+
+export async function sbAdminGetSubscription(id: string): Promise<AdminSubscriptionDetail | null> {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("subscriptions")
+    .select(
+      "id, user_id, plan_id, status, created_at, next_billing_at, users (display_name, email, phone, address, user_credits (balance_cents)), subscription_plans (name, billing_interval)",
+    )
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+
+  const r = data as Record<string, unknown>;
+  const u = r.users as
+    | {
+        display_name?: string | null;
+        email?: string | null;
+        phone?: string | null;
+        address?: string | null;
+        user_credits?: { balance_cents?: number }[] | { balance_cents?: number } | null;
+      }
+    | null;
+  const p = r.subscription_plans as { name?: string; billing_interval?: "month" | "year" } | null;
+  const creditRaw = u?.user_credits;
+  const credit = (Array.isArray(creditRaw) ? creditRaw[0] : creditRaw) as { balance_cents?: number } | null | undefined;
+
+  const { data: cycles } = await supabase
+    .from("subscription_cycles")
+    .select("id, billing_at")
+    .eq("subscription_id", id)
+    .order("billing_at", { ascending: false })
+    .limit(1);
+  const latestCycle = cycles?.[0] as { id?: string; billing_at?: string } | undefined;
+
+  const { data: addons } = latestCycle?.id
+    ? await supabase
+        .from("subscription_addons")
+        .select("products (name)")
+        .eq("subscription_cycle_id", latestCycle.id)
+    : { data: [] as Record<string, unknown>[] | null };
+  const addonItems = (addons ?? [])
+    .map((addon) => {
+      const product = addon.products as { name?: string } | { name?: string }[] | null;
+      return Array.isArray(product) ? product[0]?.name : product?.name;
+    })
+    .filter((value): value is string => Boolean(value));
+
+  const currentBillingAt = latestCycle?.billing_at ?? (r.next_billing_at as string);
+
+  return {
+    id: r.id as string,
+    user_id: r.user_id as string,
+    user_name: u?.display_name ?? u?.email ?? "—",
+    user_email: u?.email ?? null,
+    user_phone: u?.phone ?? null,
+    user_address: u?.address ?? null,
+    user_credit_balance_cents: credit?.balance_cents ?? 0,
+    plan_name: p?.name ?? "—",
+    plan_id: r.plan_id as string,
+    status: r.status as AdminSubscriptionRow["status"],
+    started_at: r.created_at as string,
+    current_billing_at: currentBillingAt,
+    next_billing_at: addMonths(currentBillingAt, p?.billing_interval === "year" ? 12 : 1),
+    addon_summary:
+      addonItems.length === 0 ? "—" : `${addonItems.slice(0, 2).join("、")}${addonItems.length > 2 ? `… +${addonItems.length - 2}` : ""}`,
+    addon_items: addonItems,
+  };
 }
 
 export async function sbAdminListMembers(): Promise<AdminMemberRow[]> {

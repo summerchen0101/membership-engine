@@ -6,6 +6,7 @@ import {
   sbAdminUpdateMember,
   sbAdminUpdateSubscription,
   sbAdminGetOrder,
+  sbAdminGetSubscription,
   sbAdminListPlans,
   sbAdminListOrders,
   sbAdminListPendingShipments,
@@ -22,6 +23,7 @@ import type {
   AdminOrderRow,
   AdminPlanRow,
   AdminShipmentRow,
+  AdminSubscriptionDetail,
   AdminSubscriptionRow,
 } from "@/types/admin";
 import type { Order, Product, UserCredit, UserCreditAdjustment } from "@/types/database";
@@ -35,6 +37,10 @@ export async function adminUpdateSubscription(
   patch: { plan_id?: string; status?: "active" | "paused" | "cancelled"; next_billing_at?: string },
 ): Promise<boolean> {
   return sbAdminUpdateSubscription(id, patch);
+}
+
+export async function adminGetSubscription(id: string): Promise<AdminSubscriptionDetail | null> {
+  return sbAdminGetSubscription(id);
 }
 
 export async function adminListMembers(): Promise<AdminMemberRow[]> {

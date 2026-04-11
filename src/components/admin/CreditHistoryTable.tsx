@@ -3,6 +3,7 @@
 import { AdminListToolbar } from "@/components/admin/AdminListToolbar";
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
 import { formatAdminCreditReason } from "@/lib/admin-credit-reasons";
+import { formatDateYmd } from "@/lib/date-display";
 import { formatMoney } from "@/lib/format-money";
 import type { AdminCreditAdjustmentRow } from "@/types/admin";
 import { useMemo, useState } from "react";
@@ -45,9 +46,9 @@ export function CreditHistoryTable({ rows }: { rows: AdminCreditAdjustmentRow[] 
                 {formatMoney(row.delta_cents, "TWD")}
               </AdminTd>
               <AdminTd>{formatAdminCreditReason(row.reason)}</AdminTd>
-            <AdminTd className="font-mono text-xs">{row.created_at}</AdminTd>
-          </tr>
-        ))}
+              <AdminTd className="font-mono text-xs">{formatDateYmd(row.created_at)}</AdminTd>
+            </tr>
+          ))}
         </tbody>
       </AdminTable>
     </div>
