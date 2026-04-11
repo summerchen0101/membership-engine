@@ -45,9 +45,9 @@ export function billingIntervalLabel(interval: BillingInterval | string): string
   return String(interval);
 }
 
-/** 方案卡片／列表用：每月箱數說明 */
+/** 方案卡片／列表用：每月配送數量說明 */
 export function planPacksSubtitle(plan: { metadata?: Record<string, unknown>; billing_interval: string }): string {
   const n = plan.metadata?.packs_per_month;
-  if (typeof n === "number" && n > 0) return `每月 ${n} 箱`;
+  if (typeof n === "number" && n > 0) return `每月配送數量（${n} 包）`;
   return billingIntervalLabel(plan.billing_interval);
 }

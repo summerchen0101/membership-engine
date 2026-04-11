@@ -23,7 +23,11 @@ export async function PATCH(req: Request, ctx: Params) {
     body.billing_interval !== undefined ||
     body.trial_days !== undefined ||
     body.active !== undefined ||
-    body.packs_per_month !== undefined;
+    body.packs_per_month !== undefined ||
+    body.homepage_slot !== undefined ||
+    body.original_price_cents !== undefined ||
+    body.recommended !== undefined ||
+    body.card_eyebrow !== undefined;
   if (!hasPatch) return NextResponse.json({ error: "No fields to update" }, { status: 400 });
 
   try {

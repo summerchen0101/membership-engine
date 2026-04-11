@@ -6,9 +6,10 @@ import { useCallback, useState } from "react";
 
 export type SubscribeFormProps = {
   selectedPlanId: string | null;
+  selectedPlanName?: string | null;
 };
 
-export function SubscribeForm({ selectedPlanId }: SubscribeFormProps) {
+export function SubscribeForm({ selectedPlanId, selectedPlanName }: SubscribeFormProps) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -66,10 +67,14 @@ export function SubscribeForm({ selectedPlanId }: SubscribeFormProps) {
   };
 
   const fieldClass =
-    "mt-1 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-zinc-900 outline-none ring-violet-500 focus:ring-2";
+    "mt-1 w-full rounded-2xl border border-[#e2dacf] bg-white px-4 py-3 text-zinc-900 outline-none ring-[#6351dc] focus:ring-2";
 
   return (
-    <form onSubmit={(ev) => void handleSubmit(ev)} className="space-y-4">
+    <form onSubmit={(ev) => void handleSubmit(ev)} className="space-y-5">
+      <div className="rounded-[24px] border border-[#e8e0d5] bg-[#faf7f2] px-4 py-4">
+        <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">SELECTED PLAN</p>
+        <p className="mt-2 text-lg font-bold text-zinc-900">{selectedPlanName ?? "請先選擇方案"}</p>
+      </div>
       <div>
         <label className="text-sm font-medium text-zinc-700" htmlFor="sub-name">
           姓名
@@ -140,9 +145,9 @@ export function SubscribeForm({ selectedPlanId }: SubscribeFormProps) {
       <button
         type="submit"
         disabled={loading}
-        className="w-full rounded-2xl bg-violet-600 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-500 disabled:opacity-60"
+        className="w-full rounded-full bg-[#6351dc] py-4 text-base font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:opacity-60"
       >
-        {loading ? "處理中…" : "開始訂閱"}
+        {loading ? "處理中…" : "立即訂閱"}
       </button>
     </form>
   );

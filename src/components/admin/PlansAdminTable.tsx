@@ -41,6 +41,8 @@ export function PlansAdminTable({ initialPlans }: Props) {
 
   const packsFromPlan = (p: SubscriptionPlan) =>
     typeof p.metadata?.packs_per_month === "number" ? String(p.metadata.packs_per_month) : "";
+  const homepageSlotFromPlan = (p: SubscriptionPlan) =>
+    typeof p.metadata?.homepage_slot === "number" ? String(p.metadata.homepage_slot) : "";
 
   return (
     <div className="space-y-4">
@@ -71,7 +73,8 @@ export function PlansAdminTable({ initialPlans }: Props) {
             <AdminTh>方案名稱</AdminTh>
             <AdminTh>每期金額</AdminTh>
             <AdminTh>計費週期</AdminTh>
-            <AdminTh>每月箱數</AdminTh>
+            <AdminTh>每月配送數量（包）</AdminTh>
+            <AdminTh>首頁排序</AdminTh>
             <AdminTh>狀態</AdminTh>
             <AdminTh>操作</AdminTh>
           </tr>
@@ -79,7 +82,7 @@ export function PlansAdminTable({ initialPlans }: Props) {
         <tbody>
           {filtered.length === 0 ? (
             <tr>
-              <AdminTd colSpan={7} className="text-zinc-500">
+              <AdminTd colSpan={8} className="text-zinc-500">
                 {plans.length === 0 ? "尚無方案" : "沒有符合搜尋的項目"}
               </AdminTd>
             </tr>
@@ -91,6 +94,7 @@ export function PlansAdminTable({ initialPlans }: Props) {
                 <AdminTd>{formatMoney(plan.price_cents, plan.currency)}</AdminTd>
                 <AdminTd>{billingIntervalLabel(plan.billing_interval)}</AdminTd>
                 <AdminTd>{packsFromPlan(plan) || "—"}</AdminTd>
+                <AdminTd>{homepageSlotFromPlan(plan) || "—"}</AdminTd>
                 <AdminTd>
                   <span
                     className={
@@ -178,6 +182,20 @@ function PlanForm({
       ? String(plan.metadata.packs_per_month)
       : "",
   );
+  const [homepageSlot, setHomepageSlot] = useState(
+    plan && typeof plan.metadata?.homepage_slot === "number"
+      ? String(plan.metadata.homepage_slot)
+      : "",
+  );
+  const [originalPriceCents, setOriginalPriceCents] = useState(
+    plan && typeof plan.metadata?.original_price_cents === "number"
+      ? String(plan.metadata.original_price_cents)
+      : "",
+  );
+  const [cardEyebrow, setCardEyebrow] = useState(
+    plan && typeof plan.metadata?.card_eyebrow === "string" ? plan.metadata.card_eyebrow : "",
+  );
+  const [recommended, setRecommended] = useState(plan?.metadata?.recommended === true);
   const [active, setActive] = useState(plan?.active ?? true);
   const [busy, setBusy] = useState(false);
 
@@ -191,6 +209,18 @@ function PlanForm({
         ? String(plan.metadata.packs_per_month)
         : "",
     );
+    setHomepageSlot(
+      plan && typeof plan.metadata?.homepage_slot === "number"
+        ? String(plan.metadata.homepage_slot)
+        : "",
+    );
+    setOriginalPriceCents(
+      plan && typeof plan.metadata?.original_price_cents === "number"
+        ? String(plan.metadata.original_price_cents)
+        : "",
+    );
+    setCardEyebrow(plan && typeof plan.metadata?.card_eyebrow === "string" ? plan.metadata.card_eyebrow : "");
+    setRecommended(plan?.metadata?.recommended === true);
     setActive(plan?.active ?? true);
   }, [plan]);
 
@@ -203,6 +233,12 @@ function PlanForm({
       return;
     }
     const packsVal = packs.trim() === "" ? null : Math.max(0, Math.floor(Number(packs) || 0));
+    const homepageSlotVal =
+      homepageSlot.trim() === "" ? null : Math.max(1, Math.floor(Number(homepageSlot) || 1));
+    const originalPriceVal =
+      originalPriceCents.trim() === ""
+        ? null
+        : Math.max(0, Math.floor(Number(originalPriceCents) || 0));
     setBusy(true);
     onError(null);
     try {
@@ -216,6 +252,10 @@ function PlanForm({
             price_cents: price,
             billing_interval: interval,
             packs_per_month: packsVal,
+            homepage_slot: homepageSlotVal,
+            original_price_cents: originalPriceVal,
+            recommended,
+            card_eyebrow: cardEyebrow.trim() || null,
             active,
           }),
         });
@@ -237,6 +277,10 @@ function PlanForm({
           price_cents: price,
           billing_interval: interval,
           packs_per_month: packsVal,
+          homepage_slot: homepageSlotVal,
+          original_price_cents: originalPriceVal,
+          recommended,
+          card_eyebrow: cardEyebrow.trim() || null,
           active,
         }),
       });
@@ -254,7 +298,7 @@ function PlanForm({
   return (
     <div className="space-y-4">
       <p className="text-xs text-zinc-500">
-        金額以<strong className="text-zinc-700">分</strong>為單位（例如 990 元請填 99000）。
+        金額顯示會以<strong className="text-zinc-700">元</strong>呈現；欄位輸入仍使用 cents（例如 990 元請填 99000）。
       </p>
       <label className="block text-xs font-medium text-zinc-600">
         網址代碼（英文小寫、連字號，用於系統辨識）
@@ -293,7 +337,7 @@ function PlanForm({
         </select>
       </label>
       <label className="block text-xs font-medium text-zinc-600">
-        每月配送箱數（選填，用於訂閱頁說明）
+        每月配送數量（包）（選填，用於訂閱頁說明）
         <input
           type="number"
           min={0}
@@ -303,6 +347,49 @@ function PlanForm({
           className={`${fieldClass} font-mono`}
           placeholder="例如 2"
         />
+      </label>
+      <label className="block text-xs font-medium text-zinc-600">
+        首頁排序（選填，填 1/2/3 會優先出現在首頁）
+        <input
+          type="number"
+          min={1}
+          value={homepageSlot}
+          onChange={(e) => setHomepageSlot(e.target.value)}
+          disabled={busy}
+          className={`${fieldClass} font-mono`}
+          placeholder="例如 1"
+        />
+      </label>
+      <label className="block text-xs font-medium text-zinc-600">
+        卡片小標（選填，首頁方案卡第一行）
+        <input
+          value={cardEyebrow}
+          onChange={(e) => setCardEyebrow(e.target.value)}
+          disabled={busy}
+          className={fieldClass}
+          placeholder="例如：輕鬆隨享"
+        />
+      </label>
+      <label className="block text-xs font-medium text-zinc-600">
+        原價（選填，首頁會顯示刪除線與省下金額）
+        <input
+          type="number"
+          min={0}
+          value={originalPriceCents}
+          onChange={(e) => setOriginalPriceCents(e.target.value)}
+          disabled={busy}
+          className={`${fieldClass} font-mono`}
+          placeholder="例如 110000"
+        />
+      </label>
+      <label className="flex items-center gap-2 text-sm text-zinc-700">
+        <input
+          type="checkbox"
+          checked={recommended}
+          onChange={(e) => setRecommended(e.target.checked)}
+          disabled={busy}
+        />
+        標記為首頁主打方案
       </label>
       <label className="flex items-center gap-2 text-sm text-zinc-700">
         <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} disabled={busy} />

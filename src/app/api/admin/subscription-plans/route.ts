@@ -43,6 +43,10 @@ export async function POST(req: Request) {
       trial_days: body.trial_days,
       active: body.active,
       packs_per_month: body.packs_per_month,
+      homepage_slot: body.homepage_slot,
+      original_price_cents: body.original_price_cents,
+      recommended: body.recommended,
+      card_eyebrow: body.card_eyebrow,
     });
     return NextResponse.json({ plan }, { status: 201 });
   } catch (e) {

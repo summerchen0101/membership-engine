@@ -37,6 +37,10 @@ export async function sbCreateSubscriptionPlan(input: {
   trial_days?: number;
   active?: boolean;
   packs_per_month?: number | null;
+  homepage_slot?: number | null;
+  original_price_cents?: number | null;
+  recommended?: boolean;
+  card_eyebrow?: string | null;
 }): Promise<SubscriptionPlan> {
   const supabase = createServiceRoleClient();
   const t = nowIso();
@@ -48,10 +52,19 @@ export async function sbCreateSubscriptionPlan(input: {
     currency: input.currency?.trim() || "TWD",
     billing_interval: input.billing_interval ?? "month",
     trial_days: Math.max(0, Math.floor(input.trial_days ?? 0)),
-    metadata:
-      input.packs_per_month != null
+    metadata: {
+      ...(input.packs_per_month != null
         ? { packs_per_month: Math.max(0, Math.floor(input.packs_per_month)) }
-        : {},
+        : {}),
+      ...(input.homepage_slot != null
+        ? { homepage_slot: Math.max(1, Math.floor(input.homepage_slot)) }
+        : {}),
+      ...(input.original_price_cents != null
+        ? { original_price_cents: Math.max(0, Math.floor(input.original_price_cents)) }
+        : {}),
+      ...(input.recommended ? { recommended: true } : {}),
+      ...(input.card_eyebrow?.trim() ? { card_eyebrow: input.card_eyebrow.trim() } : {}),
+    },
     active: input.active !== false,
     created_at: t,
     updated_at: t,
@@ -76,6 +89,10 @@ export async function sbUpdateSubscriptionPlan(
     trial_days?: number;
     active?: boolean;
     packs_per_month?: number | null;
+    homepage_slot?: number | null;
+    original_price_cents?: number | null;
+    recommended?: boolean;
+    card_eyebrow?: string | null;
   },
 ): Promise<SubscriptionPlan | null> {
   const supabase = createServiceRoleClient();
@@ -95,6 +112,29 @@ export async function sbUpdateSubscriptionPlan(
     } else {
       metadata.packs_per_month = Math.max(0, Math.floor(patch.packs_per_month));
     }
+  }
+  if (patch.homepage_slot !== undefined) {
+    if (patch.homepage_slot == null) {
+      delete metadata.homepage_slot;
+    } else {
+      metadata.homepage_slot = Math.max(1, Math.floor(patch.homepage_slot));
+    }
+  }
+  if (patch.original_price_cents !== undefined) {
+    if (patch.original_price_cents == null) {
+      delete metadata.original_price_cents;
+    } else {
+      metadata.original_price_cents = Math.max(0, Math.floor(patch.original_price_cents));
+    }
+  }
+  if (patch.recommended !== undefined) {
+    if (patch.recommended) metadata.recommended = true;
+    else delete metadata.recommended;
+  }
+  if (patch.card_eyebrow !== undefined) {
+    const value = patch.card_eyebrow?.trim();
+    if (value) metadata.card_eyebrow = value;
+    else delete metadata.card_eyebrow;
   }
 
   const updates: Record<string, unknown> = {

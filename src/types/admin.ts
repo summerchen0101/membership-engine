@@ -74,6 +74,10 @@ export interface CreateAdminPlanBody {
   trial_days?: number;
   active?: boolean;
   packs_per_month?: number | null;
+  homepage_slot?: number | null;
+  original_price_cents?: number | null;
+  recommended?: boolean;
+  card_eyebrow?: string | null;
 }
 
 export interface PatchAdminPlanBody {
@@ -86,6 +90,10 @@ export interface PatchAdminPlanBody {
   trial_days?: number;
   active?: boolean;
   packs_per_month?: number | null;
+  homepage_slot?: number | null;
+  original_price_cents?: number | null;
+  recommended?: boolean;
+  card_eyebrow?: string | null;
 }
 
 export interface AdjustAdminCreditBody {

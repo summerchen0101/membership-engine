@@ -29,6 +29,10 @@ export async function createSubscriptionPlan(input: {
   trial_days?: number;
   active?: boolean;
   packs_per_month?: number | null;
+  homepage_slot?: number | null;
+  original_price_cents?: number | null;
+  recommended?: boolean;
+  card_eyebrow?: string | null;
 }): Promise<SubscriptionPlan> {
   if (isMockDb()) return getMockStore().createSubscriptionPlan(input);
   return sbCreateSubscriptionPlan(input);
@@ -46,6 +50,10 @@ export async function updateSubscriptionPlan(
     trial_days?: number;
     active?: boolean;
     packs_per_month?: number | null;
+    homepage_slot?: number | null;
+    original_price_cents?: number | null;
+    recommended?: boolean;
+    card_eyebrow?: string | null;
   },
 ): Promise<SubscriptionPlan | null> {
   if (isMockDb()) return getMockStore().updateSubscriptionPlan(id, patch);

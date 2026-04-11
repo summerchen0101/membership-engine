@@ -14,7 +14,7 @@ export default async function AdminPlansPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-zinc-900">訂閱方案</h1>
-        <p className="mt-1 text-sm text-zinc-500">建立與編輯方案：每期金額、計費週期、每月箱數與上下架。</p>
+        <p className="mt-1 text-sm text-zinc-500">建立與編輯方案：每期金額、計費週期、每月配送數量（包）與上下架。</p>
       </div>
 
       {error ? (
