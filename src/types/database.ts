@@ -122,6 +122,9 @@ export interface Order {
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
+  /** Admin / fulfillment — null until shipped */
+  shipped_at: string | null;
+  tracking_number: string | null;
 }
 
 export function getOrderLineSnapshots(order: Order): OrderLineSnapshot[] {

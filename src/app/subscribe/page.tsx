@@ -46,7 +46,7 @@ export default function SubscribePage() {
   }, [plans]);
 
   return (
-    <div className="min-h-full bg-white px-4 py-12">
+    <div className="flex min-h-dvh flex-1 flex-col bg-white px-4 py-12">
       <div className="mx-auto max-w-3xl space-y-10">
         <header className="space-y-2 text-center sm:text-left">
           <p className="text-sm font-semibold text-violet-600">Subscribe</p>

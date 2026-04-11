@@ -5,24 +5,31 @@ import {
 } from "@/lib/notifications";
 import { addDays, addMonths, nowIso } from "@/lib/time";
 import type {
-  BillingInterval,
-  Order,
-  OrderLineSnapshot,
-  Product,
-  Subscription,
-  SubscriptionAddon,
-  SubscriptionAddonWithProduct,
-  SubscriptionCycle,
-  SubscriptionDetail,
-  SubscriptionPlan,
-  User,
-  UserCredit,
+  AdminOrderDetail,
+  AdminOrderRow,
+  AdminShipmentRow,
+  AdminSubscriptionRow,
+} from "@/types/admin";
+import {
+  type BillingInterval,
+  type Order,
+  type OrderLineSnapshot,
+  type Product,
+  type Subscription,
+  type SubscriptionAddon,
+  type SubscriptionAddonWithProduct,
+  type SubscriptionCycle,
+  type SubscriptionDetail,
+  type SubscriptionPlan,
+  type User,
+  type UserCredit,
+  getOrderLineSnapshots,
 } from "@/types/database";
 
 type InternalAddon = SubscriptionAddon & { updated_at: string };
 
 /** Bump when adding/changing public `MockStore` methods so HMR does not keep a stale instance. */
-const MOCK_STORE_SINGLETON_VERSION = 2;
+const MOCK_STORE_SINGLETON_VERSION = 3;
 
 type MockStoreGlobal = {
   __membershipMockStore?: MockStore;
@@ -173,6 +180,61 @@ export class MockStore {
       user_id: userId,
       balance_cents: 5000,
       updated_at: t,
+    });
+
+    const demoCycleId = "33333333-3333-4333-8333-333333333301";
+    const demoOrderId = "33333333-3333-4333-8333-333333333302";
+    const plan30Ref = this.plans.get(plan30)!;
+    this.cycles.set(demoCycleId, {
+      id: demoCycleId,
+      subscription_id: subId,
+      period_start: addDays(t, -35),
+      period_end: addDays(t, -5),
+      billing_at: addDays(t, -5),
+      status: "billed",
+      notified_at: addDays(t, -8),
+      user_action_at: addDays(t, -6),
+      metadata: {},
+      created_at: addDays(t, -8),
+      updated_at: addDays(t, -5),
+    });
+    this.orders.set(demoOrderId, {
+      id: demoOrderId,
+      subscription_cycle_id: demoCycleId,
+      user_id: userId,
+      status: "paid",
+      subtotal_cents: plan30Ref.price_cents + 12000,
+      credit_applied_cents: 0,
+      total_cents: plan30Ref.price_cents + 12000,
+      currency: plan30Ref.currency,
+      metadata: {
+        lines: [
+          {
+            kind: "subscription_plan" as const,
+            name: plan30Ref.name,
+            sku: plan30Ref.slug,
+            quantity: 1,
+            unit_price_cents: plan30Ref.price_cents,
+            line_total_cents: plan30Ref.price_cents,
+            subscription_plan_id: plan30Ref.id,
+          },
+          {
+            kind: "addon" as const,
+            name: "加購：茶包組",
+            sku: "ADDON-TEA",
+            quantity: 1,
+            unit_price_cents: 12000,
+            line_total_cents: 12000,
+            product_id: addonTea,
+          },
+        ],
+        subscription_id: subId,
+        subscription_cycle_id: demoCycleId,
+      },
+      created_at: addDays(t, -5),
+      updated_at: addDays(t, -5),
+      shipped_at: null,
+      tracking_number: null,
     });
   }
 
@@ -479,6 +541,8 @@ export class MockStore {
       },
       created_at: t,
       updated_at: t,
+      shipped_at: null,
+      tracking_number: null,
     };
     this.orders.set(order.id, order);
 
@@ -621,6 +685,131 @@ export class MockStore {
     this.addons.set(id, row);
     return row;
   }
+
+  listAdminSubscriptions(): AdminSubscriptionRow[] {
+    this.seed();
+    this.syncEngine();
+    return [...this.subscriptions.values()]
+      .map((sub) => {
+        const user = this.users.get(sub.user_id);
+        const plan = this.plans.get(sub.plan_id);
+        if (!user || !plan) return null;
+        return {
+          id: sub.id,
+          user_name: user.display_name ?? user.email ?? "—",
+          user_email: user.email,
+          plan_name: plan.name,
+          status: sub.status,
+          next_billing_at: sub.next_billing_at,
+        } satisfies AdminSubscriptionRow;
+      })
+      .filter((r): r is AdminSubscriptionRow => r != null)
+      .sort((a, b) => (a.next_billing_at < b.next_billing_at ? 1 : -1));
+  }
+
+  listAdminOrders(): AdminOrderRow[] {
+    this.seed();
+    this.syncEngine();
+    return [...this.orders.values()]
+      .map((o) => this.toAdminOrderRow(o))
+      .sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  }
+
+  getAdminOrderDetail(id: string): AdminOrderDetail | null {
+    this.seed();
+    this.syncEngine();
+    const order = this.orders.get(id);
+    if (!order) return null;
+    const user = this.users.get(order.user_id);
+    if (!user) return null;
+    const lines = getOrderLineSnapshots(order);
+    const addon_lines = lines.filter((l) => l.kind === "addon");
+    const base = this.toAdminOrderRow(order);
+    return {
+      ...base,
+      user: {
+        id: user.id,
+        display_name: user.display_name,
+        email: user.email,
+        phone: user.phone ?? null,
+        address: user.address ?? null,
+      },
+      subtotal_cents: order.subtotal_cents,
+      credit_applied_cents: order.credit_applied_cents,
+      lines,
+      addon_lines,
+    };
+  }
+
+  private toAdminOrderRow(o: Order): AdminOrderRow {
+    const user = this.users.get(o.user_id);
+    return {
+      id: o.id,
+      user_display: user?.display_name ?? user?.email ?? o.user_id.slice(0, 8),
+      total_cents: o.total_cents,
+      currency: o.currency,
+      status: o.status,
+      created_at: o.created_at,
+      shipped_at: o.shipped_at,
+      tracking_number: o.tracking_number,
+    };
+  }
+
+  listAdminProducts(): Product[] {
+    this.seed();
+    return [...this.products.values()].sort((a, b) => a.sku.localeCompare(b.sku));
+  }
+
+  updateAdminProduct(
+    id: string,
+    patch: { is_addon_allowed?: boolean; price_cents?: number },
+  ): Product | null {
+    this.seed();
+    const p = this.products.get(id);
+    if (!p) return null;
+    const t = nowIso();
+    const next: Product = {
+      ...p,
+      is_addon_allowed:
+        patch.is_addon_allowed !== undefined ? patch.is_addon_allowed : p.is_addon_allowed,
+      price_cents: patch.price_cents !== undefined ? patch.price_cents : p.price_cents,
+      updated_at: t,
+    };
+    if (next.price_cents < 0) return null;
+    this.products.set(id, next);
+    return next;
+  }
+
+  listAdminPendingShipments(): AdminShipmentRow[] {
+    this.seed();
+    this.syncEngine();
+    return [...this.orders.values()]
+      .filter(
+        (o) =>
+          o.shipped_at == null &&
+          o.status !== "cancelled" &&
+          o.status !== "fulfilled",
+      )
+      .map((o) => this.toAdminOrderRow(o))
+      .sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
+  }
+
+  markAdminOrderShipped(orderId: string, trackingNumber: string): Order | null {
+    this.seed();
+    const o = this.orders.get(orderId);
+    if (!o) return null;
+    if (o.shipped_at != null) return null;
+    const t = nowIso();
+    const next: Order = {
+      ...o,
+      shipped_at: t,
+      tracking_number: trackingNumber.trim() || null,
+      status: "fulfilled",
+      updated_at: t,
+    };
+    this.orders.set(orderId, next);
+    return next;
+  }
 }
 
 export function getMockStore(): MockStore {
@@ -628,7 +817,8 @@ export function getMockStore(): MockStore {
   const stale =
     !g.__membershipMockStore ||
     g.__membershipMockStoreVersion !== MOCK_STORE_SINGLETON_VERSION ||
-    typeof g.__membershipMockStore.listActiveSubscriptionPlansOrdered !== "function";
+    typeof g.__membershipMockStore.listActiveSubscriptionPlansOrdered !== "function" ||
+    typeof g.__membershipMockStore.listAdminSubscriptions !== "function";
   if (stale) {
     g.__membershipMockStore = new MockStore();
     g.__membershipMockStoreVersion = MOCK_STORE_SINGLETON_VERSION;

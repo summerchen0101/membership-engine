@@ -32,6 +32,12 @@ export default function Home() {
           >
             檢視 JSON API
           </Link>
+          <Link
+            href="/admin"
+            className="text-sm font-medium text-zinc-600 underline-offset-4 hover:underline"
+          >
+            Admin 後台
+          </Link>
         </div>
       </main>
     </div>

@@ -1,0 +1,37 @@
+import Link from "next/link";
+
+const links = [
+  { href: "/admin/subscriptions", label: "訂閱" },
+  { href: "/admin/orders", label: "訂單" },
+  { href: "/admin/products", label: "商品" },
+  { href: "/admin/shipments", label: "出貨" },
+] as const;
+
+export function AdminSidebar() {
+  return (
+    <aside className="flex min-h-dvh w-52 shrink-0 flex-col border-r border-zinc-200 bg-white">
+      <div className="border-b border-zinc-200 px-4 py-4">
+        <Link href="/admin" className="text-sm font-semibold text-zinc-900">
+          Admin
+        </Link>
+        <p className="mt-0.5 text-xs text-zinc-500">membership-engine</p>
+      </div>
+      <nav className="flex flex-col gap-0.5 p-2">
+        {links.map((l) => (
+          <Link
+            key={l.href}
+            href={l.href}
+            className="rounded-lg px-3 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 hover:text-zinc-900"
+          >
+            {l.label}
+          </Link>
+        ))}
+      </nav>
+      <div className="mt-auto border-t border-zinc-200 p-3">
+        <Link href="/" className="text-xs text-violet-600 hover:underline">
+          ← 回到前台
+        </Link>
+      </div>
+    </aside>
+  );
+}

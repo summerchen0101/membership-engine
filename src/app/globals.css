@@ -14,10 +14,13 @@
 
 html {
   color-scheme: light;
+  min-height: 100dvh;
+  background-color: #ffffff;
 }
 
 body {
-  background: #ffffff;
+  min-height: 100dvh;
+  background-color: #ffffff;
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }

@@ -25,11 +25,11 @@ export default function RootLayout({
   return (
     <html
       lang="zh-Hant"
-      className={`${geistSans.variable} ${geistMono.variable} h-full bg-white antialiased text-zinc-900`}
+      className={`${geistSans.variable} ${geistMono.variable} min-h-dvh bg-white antialiased text-zinc-900`}
       suppressHydrationWarning
     >
-      <body className="min-h-full flex flex-col bg-white" suppressHydrationWarning>
-        {children}
+      <body className="flex min-h-dvh flex-col bg-white" suppressHydrationWarning>
+        <div className="flex min-h-dvh flex-1 flex-col bg-white">{children}</div>
       </body>
     </html>
   );
