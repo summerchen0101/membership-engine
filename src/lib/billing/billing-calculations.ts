@@ -65,3 +65,21 @@ export function computeCreditAppliedCents(
 export function computeOrderTotalCents(subtotalCents: number, creditAppliedCents: number): number {
   return Math.max(0, subtotalCents - creditAppliedCents);
 }
+
+export function sumAddonCreditUsedCents(addonRows: SubscriptionAddon[]): number {
+  return addonRows.reduce((s, a) => s + Math.max(0, a.credit_used_cents ?? 0), 0);
+}
+
+/**
+ * Plan-level credit from cycle metadata (legacy confirm), applied at billing time.
+ * Must not exceed remaining subtotal after addon-prepaid credits are accounted for.
+ */
+export function computePlanCreditAppliedAtBilling(
+  balanceCents: number,
+  subtotalCents: number,
+  addonPrepaidCents: number,
+  planRequestedCents: number,
+): number {
+  const remaining = Math.max(0, subtotalCents - Math.max(0, addonPrepaidCents));
+  return Math.max(0, Math.min(balanceCents, remaining, Math.max(0, planRequestedCents)));
+}

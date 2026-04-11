@@ -1,9 +1,10 @@
 import type { BillingRepository } from "@/lib/billing/billing-repository.interface";
 import {
   buildOrderLineSnapshots,
-  computeCreditAppliedCents,
   computeOrderTotalCents,
+  computePlanCreditAppliedAtBilling,
   creditRequestedFromCycleMetadata,
+  sumAddonCreditUsedCents,
   sumLineTotals,
 } from "@/lib/billing/billing-calculations";
 import { isSubscriptionBillingDue } from "@/lib/billing/billing-utils";
@@ -135,8 +136,15 @@ export async function processSubscriptionForBilling(
 
     const subtotal = sumLineTotals(lines);
     const balance = await repo.getCreditBalanceCents(ctx.user_id);
-    const requested = creditRequestedFromCycleMetadata(cycle.metadata);
-    const creditApplied = computeCreditAppliedCents(balance, subtotal, requested);
+    const addonPrepaid = sumAddonCreditUsedCents(addons);
+    const planRequested = creditRequestedFromCycleMetadata(cycle.metadata);
+    const planCreditApplied = computePlanCreditAppliedAtBilling(
+      balance,
+      subtotal,
+      addonPrepaid,
+      planRequested,
+    );
+    const creditApplied = addonPrepaid + planCreditApplied;
     const total = computeOrderTotalCents(subtotal, creditApplied);
 
     if (dryRun) {
@@ -157,8 +165,8 @@ export async function processSubscriptionForBilling(
       subscription_id: subscriptionId,
     });
 
-    if (creditApplied > 0) {
-      await repo.applyCreditDeduction(ctx.user_id, creditApplied);
+    if (planCreditApplied > 0) {
+      await repo.applyCreditDeduction(ctx.user_id, planCreditApplied);
     }
 
     await repo.markCycleBilled(cycle.id);

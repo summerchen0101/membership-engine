@@ -1,21 +1,136 @@
 import { confirmSubscriptionCycle } from "@/services/subscription.service";
-import type { PostConfirmBody, PostConfirmResponse } from "@/types/api";
+import {
+  getSubscriptionConfirmPayload,
+  submitSubscriptionConfirm,
+} from "@/services/subscription-confirm.service";
+import type {
+  GetSubscriptionConfirmResponse,
+  PostConfirmBody,
+  PostConfirmResponse,
+  PostSubscriptionConfirmAddonInput,
+  PostSubscriptionConfirmBody,
+} from "@/types/api";
 import { NextResponse } from "next/server";
 
-export async function POST(req: Request) {
-  let body: PostConfirmBody;
+function isNewConfirmBody(b: unknown): b is PostSubscriptionConfirmBody {
+  if (!b || typeof b !== "object") return false;
+  const o = b as Record<string, unknown>;
+  return (
+    typeof o.subscription_id === "string" &&
+    typeof o.cycle_id === "string" &&
+    Array.isArray(o.addons)
+  );
+}
+
+function normalizeAddonInputs(
+  raw: PostSubscriptionConfirmAddonInput[],
+): { product_id: string; quantity: number; credit_used_cents: number }[] {
+  return raw.map((a) => ({
+    product_id: String(a.product_id),
+    quantity: Math.max(0, Math.floor(Number(a.quantity) || 0)),
+    credit_used_cents: Math.max(
+      0,
+      Math.floor(Number(a.credit_used_cents ?? a.credit_used ?? 0)),
+    ),
+  }));
+}
+
+export async function GET(req: Request) {
+  const url = new URL(req.url);
+  const subscriptionId =
+    url.searchParams.get("subscription_id") ?? url.searchParams.get("subscriptionId");
+  if (!subscriptionId?.trim()) {
+    return NextResponse.json({ error: "subscription_id is required" }, { status: 400 });
+  }
+
   try {
-    body = (await req.json()) as PostConfirmBody;
+    const payload = getSubscriptionConfirmPayload(subscriptionId.trim());
+    const res: GetSubscriptionConfirmResponse = {
+      subscription: payload.subscription,
+      plan: payload.plan,
+      cycle_date: payload.cycle_date,
+      cycle: payload.cycle,
+      available_credit_cents: payload.available_credit_cents,
+      addon_products: payload.addon_products,
+      existing_addons: payload.existing_addons,
+    };
+    return NextResponse.json(res);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "UNKNOWN";
+    if (msg === "SUBSCRIPTION_NOT_FOUND") {
+      return NextResponse.json({ error: msg }, { status: 404 });
+    }
+    if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
+      return NextResponse.json(
+        { error: "Set USE_MOCK_DB=true or implement Supabase adapter" },
+        { status: 501 },
+      );
+    }
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  let body: unknown;
+  try {
+    body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  if (!body?.cycle_id) {
-    return NextResponse.json({ error: "cycle_id is required" }, { status: 400 });
+  if (isNewConfirmBody(body)) {
+    const addons = normalizeAddonInputs(body.addons);
+    try {
+      const result = submitSubscriptionConfirm({
+        subscription_id: body.subscription_id.trim(),
+        cycle_id: body.cycle_id.trim(),
+        addons: addons.map((a) => ({
+          product_id: a.product_id,
+          quantity: a.quantity,
+          credit_used: a.credit_used_cents,
+        })),
+      });
+      return NextResponse.json(result satisfies PostConfirmResponse);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "UNKNOWN";
+      if (msg === "SUBSCRIPTION_NOT_FOUND" || msg === "CYCLE_NOT_FOUND") {
+        return NextResponse.json({ error: msg }, { status: 404 });
+      }
+      if (
+        msg === "CYCLE_NOT_PENDING" ||
+        msg === "CYCLE_WRONG_SUBSCRIPTION" ||
+        msg === "DUPLICATE_ADDON_PRODUCT"
+      ) {
+        return NextResponse.json({ error: msg }, { status: 409 });
+      }
+      if (
+        msg === "PRODUCT_NOT_ALLOWED" ||
+        msg === "CREDIT_EXCEEDS_BALANCE" ||
+        msg === "CREDIT_EXCEEDS_LINE" ||
+        msg === "CREDIT_WITHOUT_QUANTITY"
+      ) {
+        return NextResponse.json({ error: msg }, { status: 400 });
+      }
+      if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
+        return NextResponse.json(
+          { error: "Set USE_MOCK_DB=true or implement Supabase adapter" },
+          { status: 501 },
+        );
+      }
+      return NextResponse.json({ error: msg }, { status: 500 });
+    }
+  }
+
+  const legacy = body as PostConfirmBody;
+  if (!legacy?.cycle_id) {
+    return NextResponse.json(
+      { error: "cycle_id is required, or send subscription_id + cycle_id + addons" },
+      { status: 400 },
+    );
   }
 
   try {
-    const cycle = confirmSubscriptionCycle(body.cycle_id, body.credit_to_apply_cents);
+    const cycle = confirmSubscriptionCycle(legacy.cycle_id, legacy.credit_to_apply_cents);
     const res: PostConfirmResponse = { cycle_id: cycle.id, status: "confirmed" };
     return NextResponse.json(res);
   } catch (e) {

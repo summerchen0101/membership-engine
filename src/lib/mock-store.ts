@@ -29,7 +29,7 @@ import {
 type InternalAddon = SubscriptionAddon & { updated_at: string };
 
 /** Bump when adding/changing public `MockStore` methods so HMR does not keep a stale instance. */
-const MOCK_STORE_SINGLETON_VERSION = 3;
+const MOCK_STORE_SINGLETON_VERSION = 4;
 
 type MockStoreGlobal = {
   __membershipMockStore?: MockStore;
@@ -142,7 +142,7 @@ export class MockStore {
       type: "addon",
       is_addon_allowed: true,
       active: true,
-      metadata: {},
+      metadata: { list_price_cents: 15000 },
       created_at: t,
       updated_at: t,
     });
@@ -157,7 +157,7 @@ export class MockStore {
       type: "addon",
       is_addon_allowed: true,
       active: true,
-      metadata: {},
+      metadata: { list_price_cents: 9900 },
       created_at: t,
       updated_at: t,
     });
@@ -352,6 +352,51 @@ export class MockStore {
     return sub;
   }
 
+  /**
+   * Ensures a `pending` cycle row exists for `subscription.next_billing_at` (confirm page / GET payload).
+   * Unlike `openCycleIfDue`, does not wait for the confirmation lead window.
+   */
+  ensureCycleForNextBilling(subscriptionId: string): SubscriptionCycle {
+    this.seed();
+    const sub = this.subscriptions.get(subscriptionId);
+    if (!sub) throw new Error("SUBSCRIPTION_NOT_FOUND");
+    const nb = sub.next_billing_at;
+    const existing = [...this.cycles.values()].find(
+      (c) => c.subscription_id === sub.id && c.billing_at === nb,
+    );
+    if (existing) return existing;
+
+    const t = nowIso();
+    const cycle: SubscriptionCycle = {
+      id: crypto.randomUUID(),
+      subscription_id: sub.id,
+      period_start: sub.current_period_start,
+      period_end: sub.current_period_end,
+      billing_at: nb,
+      status: "pending",
+      notified_at: t,
+      user_action_at: null,
+      metadata: {},
+      created_at: t,
+      updated_at: t,
+    };
+    this.cycles.set(cycle.id, cycle);
+    mockNotifySubscriptionCycleOpened({
+      userId: sub.user_id,
+      subscriptionId: sub.id,
+      cycleId: cycle.id,
+      billingAt: nb,
+    });
+    return cycle;
+  }
+
+  deleteAddonsForCycle(cycleId: string): void {
+    this.seed();
+    for (const [id, a] of [...this.addons.entries()]) {
+      if (a.subscription_cycle_id === cycleId) this.addons.delete(id);
+    }
+  }
+
   /** Billing window: now >= next_billing_at - leadDays */
   private openCycleIfDue(sub: Subscription): SubscriptionCycle | null {
     const nb = sub.next_billing_at;
@@ -514,11 +559,14 @@ export class MockStore {
 
     const creditRow = this.credits.get(sub.user_id);
     const balance = creditRow?.balance_cents ?? 0;
+    const addonPrepaid = addonLines.reduce((s, a) => s + Math.max(0, a.credit_used_cents ?? 0), 0);
     const metaCredit = (cycle.metadata as { credit_to_apply_cents?: number }).credit_to_apply_cents ?? 0;
-    const creditApplied = Math.max(0, Math.min(balance, subtotal, metaCredit));
+    const remainingAfterAddon = Math.max(0, subtotal - addonPrepaid);
+    const planCreditApplied = Math.max(0, Math.min(balance, remainingAfterAddon, metaCredit));
+    const creditApplied = addonPrepaid + planCreditApplied;
 
-    if (creditApplied > 0 && creditRow) {
-      creditRow.balance_cents -= creditApplied;
+    if (planCreditApplied > 0 && creditRow) {
+      creditRow.balance_cents -= planCreditApplied;
       creditRow.updated_at = nowIso();
     }
 
@@ -666,6 +714,8 @@ export class MockStore {
         quantity,
         unit_price_cents: product.price_cents,
         currency: product.currency,
+        subscription_id: cycle.subscription_id,
+        credit_used_cents: existing.credit_used_cents ?? 0,
         updated_at: t,
       };
       this.addons.set(existing.id, row);
@@ -675,9 +725,11 @@ export class MockStore {
     const row: InternalAddon = {
       id,
       subscription_cycle_id: cycleId,
+      subscription_id: cycle.subscription_id,
       product_id: productId,
       quantity,
       unit_price_cents: product.price_cents,
+      credit_used_cents: 0,
       currency: product.currency,
       created_at: t,
       updated_at: t,
@@ -818,7 +870,8 @@ export function getMockStore(): MockStore {
     !g.__membershipMockStore ||
     g.__membershipMockStoreVersion !== MOCK_STORE_SINGLETON_VERSION ||
     typeof g.__membershipMockStore.listActiveSubscriptionPlansOrdered !== "function" ||
-    typeof g.__membershipMockStore.listAdminSubscriptions !== "function";
+    typeof g.__membershipMockStore.listAdminSubscriptions !== "function" ||
+    typeof g.__membershipMockStore.ensureCycleForNextBilling !== "function";
   if (stale) {
     g.__membershipMockStore = new MockStore();
     g.__membershipMockStoreVersion = MOCK_STORE_SINGLETON_VERSION;

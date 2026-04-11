@@ -1,4 +1,10 @@
-import type { Product, SubscriptionDetail, SubscriptionPlan } from "./database";
+import type {
+  Product,
+  Subscription,
+  SubscriptionCycle,
+  SubscriptionDetail,
+  SubscriptionPlan,
+} from "./database";
 
 export interface ApiErrorBody {
   error: string;
@@ -61,6 +67,31 @@ export interface PostConfirmBody {
 export interface PostConfirmResponse {
   cycle_id: string;
   status: "confirmed";
+}
+
+/** Confirm + replace addon lines + commit per-line credits (cents). */
+export interface PostSubscriptionConfirmAddonInput {
+  product_id: string;
+  quantity: number;
+  /** Shopping credit applied to this line, in cents. */
+  credit_used?: number;
+  credit_used_cents?: number;
+}
+
+export interface PostSubscriptionConfirmBody {
+  subscription_id: string;
+  cycle_id: string;
+  addons: PostSubscriptionConfirmAddonInput[];
+}
+
+export interface GetSubscriptionConfirmResponse {
+  subscription: Subscription;
+  plan: SubscriptionPlan;
+  cycle_date: string;
+  cycle: SubscriptionCycle;
+  available_credit_cents: number;
+  addon_products: Product[];
+  existing_addons: { product_id: string; quantity: number; credit_used_cents: number }[];
 }
 
 export interface PostAddonBody {

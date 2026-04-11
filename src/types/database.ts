@@ -87,12 +87,28 @@ export interface Product {
 export interface SubscriptionAddon {
   id: string;
   subscription_cycle_id: string;
+  /** Denormalized for billing / joins — set on write after migration `005`. */
+  subscription_id: string;
   product_id: string;
   quantity: number;
   unit_price_cents: number;
+  /** Credits committed at confirm time for this line; billing must not deduct again for this amount. */
+  credit_used_cents: number;
   currency: string;
   created_at: string;
   updated_at: string;
+}
+
+export type UserCreditLotStatus = "active" | "used";
+
+export interface UserCreditLot {
+  id: string;
+  user_id: string;
+  amount_cents: number;
+  status: UserCreditLotStatus;
+  subscription_cycle_id: string | null;
+  created_at: string;
+  used_at: string | null;
 }
 
 export type OrderLineKind = "subscription_plan" | "addon";

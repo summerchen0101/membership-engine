@@ -57,9 +57,11 @@ type CycleRow = {
 type AddonRow = {
   id: string;
   subscription_cycle_id: string;
+  subscription_id?: string;
   product_id: string;
   quantity: number;
   unit_price_cents: number;
+  credit_used_cents?: number;
   currency: string;
   created_at: string;
   updated_at: string;
@@ -118,9 +120,11 @@ function mapAddon(r: AddonRow): SubscriptionAddon {
   return {
     id: r.id,
     subscription_cycle_id: r.subscription_cycle_id,
+    subscription_id: r.subscription_id ?? "",
     product_id: r.product_id,
     quantity: r.quantity,
     unit_price_cents: r.unit_price_cents,
+    credit_used_cents: r.credit_used_cents ?? 0,
     currency: r.currency,
     created_at: r.created_at,
     updated_at: r.updated_at,
