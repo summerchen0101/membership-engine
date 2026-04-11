@@ -1,4 +1,5 @@
 import { addonUnitPriceCents } from "@/lib/product-pricing";
+import { billSubscriptionImmediatelyIfFirstOrder } from "@/services/billing.service";
 import { sbListAddonProducts } from "@/lib/supabase/sb-catalog";
 import {
   sbEnsureCycleForNextBilling,
@@ -168,6 +169,11 @@ export async function sbSubmitSubscriptionConfirm(
     })
     .eq("id", body.cycle_id);
   if (cyErr) throw new Error(cyErr.message);
+
+  const firstOrderResult = await billSubscriptionImmediatelyIfFirstOrder(body.subscription_id);
+  if (firstOrderResult && firstOrderResult.outcome !== "billed" && firstOrderResult.outcome !== "skipped_duplicate_order") {
+    throw new Error(firstOrderResult.message ?? `FIRST_ORDER_BILLING_${firstOrderResult.outcome}`);
+  }
 
   return { cycle_id: body.cycle_id, status: "confirmed" };
 }

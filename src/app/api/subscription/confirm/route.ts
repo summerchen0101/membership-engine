@@ -1,4 +1,5 @@
 import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
+import { billSubscriptionImmediatelyIfFirstOrder } from "@/services/billing.service";
 import { confirmSubscriptionCycle } from "@/services/subscription.service";
 import {
   getSubscriptionConfirmPayload,
@@ -126,6 +127,10 @@ export async function POST(req: Request) {
 
   try {
     const cycle = await confirmSubscriptionCycle(legacy.cycle_id, legacy.credit_to_apply_cents);
+    const firstOrderResult = await billSubscriptionImmediatelyIfFirstOrder(cycle.subscription_id);
+    if (firstOrderResult && firstOrderResult.outcome !== "billed" && firstOrderResult.outcome !== "skipped_duplicate_order") {
+      return NextResponse.json({ error: firstOrderResult.message ?? `FIRST_ORDER_BILLING_${firstOrderResult.outcome}` }, { status: 500 });
+    }
     const res: PostConfirmResponse = { cycle_id: cycle.id, status: "confirmed" };
     return NextResponse.json(res);
   } catch (e) {

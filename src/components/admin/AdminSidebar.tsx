@@ -10,6 +10,7 @@ const links = [
   { href: "/admin/categories", label: "分類" },
   { href: "/admin/products", label: "商品" },
   { href: "/admin/shipments", label: "出貨" },
+  { href: "/admin/test-email", label: "測試寄信" },
 ] as const;
 
 export function AdminSidebar() {

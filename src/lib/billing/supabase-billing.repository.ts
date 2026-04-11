@@ -168,6 +168,27 @@ export class SupabaseBillingRepository implements BillingRepository {
     return { subscription: s, plan: mapPlan(plan as PlanRow), user_id: s.user_id };
   }
 
+  async subscriptionHasAnyOrder(subscriptionId: string): Promise<boolean> {
+    const { data: cycles, error: cycleError } = await this.client
+      .from("subscription_cycles")
+      .select("id")
+      .eq("subscription_id", subscriptionId)
+      .limit(50);
+    if (cycleError) throw new Error(cycleError.message);
+
+    const cycleIds = ((cycles as { id: string }[] | null) ?? []).map((row) => row.id);
+    if (cycleIds.length === 0) return false;
+
+    const { data: orderRow, error: orderError } = await this.client
+      .from("orders")
+      .select("id")
+      .in("subscription_cycle_id", cycleIds)
+      .limit(1)
+      .maybeSingle();
+    if (orderError) throw new Error(orderError.message);
+    return orderRow != null;
+  }
+
   async orderExistsForCycle(cycleId: string): Promise<boolean> {
     const { data, error } = await this.client
       .from("orders")

@@ -47,6 +47,8 @@ export interface BillingRepository {
 
   getSubscriptionBillingContext(subscriptionId: string): Promise<SubscriptionBillingContext | null>;
 
+  subscriptionHasAnyOrder(subscriptionId: string): Promise<boolean>;
+
   /** Order already exists for this cycle → duplicate billing guard */
   orderExistsForCycle(cycleId: string): Promise<boolean>;
 
