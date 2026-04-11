@@ -1,10 +1,10 @@
-import { sendTestEmail } from "@/lib/notifications";
+import { sendOrderCreatedPreviewEmail, sendTestEmail } from "@/lib/notifications";
 import { NextResponse } from "next/server";
 
 export async function POST(req: Request) {
-  let body: { email?: string };
+  let body: { email?: string; template?: string };
   try {
-    body = (await req.json()) as { email?: string };
+    body = (await req.json()) as { email?: string; template?: string };
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
@@ -15,7 +15,11 @@ export async function POST(req: Request) {
   }
 
   try {
-    await sendTestEmail(email);
+    if (body.template === "order-created") {
+      await sendOrderCreatedPreviewEmail(email);
+    } else {
+      await sendTestEmail(email);
+    }
     return NextResponse.json({ ok: true });
   } catch (e) {
     const message = e instanceof Error ? e.message : "UNKNOWN";

@@ -11,6 +11,31 @@ export function TestEmailCard() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  async function submit(template: "default" | "order-created") {
+    setBusy(true);
+    setMessage(null);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/test-email", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), template }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? "寄送失敗");
+        return;
+      }
+      setMessage(
+        template === "order-created"
+          ? `通知信測試版已寄到 ${email.trim()}`
+          : `測試信已寄到 ${email.trim()}`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="max-w-xl rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
       <h2 className="text-lg font-semibold text-zinc-900">測試寄信</h2>
@@ -33,33 +58,24 @@ export function TestEmailCard() {
       {message ? <p className="mt-4 text-sm text-emerald-700">{message}</p> : null}
       {error ? <p className="mt-4 text-sm text-red-700">{error}</p> : null}
 
-      <button
-        type="button"
-        disabled={busy || !email.trim()}
-        onClick={async () => {
-          setBusy(true);
-          setMessage(null);
-          setError(null);
-          try {
-            const res = await fetch("/api/admin/test-email", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ email: email.trim() }),
-            });
-            const data = (await res.json().catch(() => ({}))) as { error?: string };
-            if (!res.ok) {
-              setError(data.error ?? "寄送失敗");
-              return;
-            }
-            setMessage(`測試信已寄到 ${email.trim()}`);
-          } finally {
-            setBusy(false);
-          }
-        }}
-        className="mt-5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
-      >
-        {busy ? "寄送中…" : "送出測試信"}
-      </button>
+      <div className="mt-5 flex flex-wrap gap-3">
+        <button
+          type="button"
+          disabled={busy || !email.trim()}
+          onClick={() => void submit("default")}
+          className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+        >
+          {busy ? "寄送中…" : "送出測試信"}
+        </button>
+        <button
+          type="button"
+          disabled={busy || !email.trim()}
+          onClick={() => void submit("order-created")}
+          className="rounded-lg border border-violet-300 bg-violet-50 px-4 py-2 text-sm font-medium text-violet-700 hover:bg-violet-100 disabled:opacity-50"
+        >
+          {busy ? "寄送中…" : "發送通知信測試"}
+        </button>
+      </div>
     </div>
   );
 }
