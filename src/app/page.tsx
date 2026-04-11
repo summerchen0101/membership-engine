@@ -4,7 +4,7 @@ export default function Home() {
   return (
     <div className="flex flex-1 flex-col items-center justify-center bg-white px-6 py-24">
       <main className="max-w-lg space-y-6 text-center">
-        <p className="text-sm font-semibold uppercase tracking-wide text-violet-600">membership-engine</p>
+        <p className="text-sm font-semibold tracking-wide text-violet-600">訂閱會員系統</p>
         <h1 className="text-3xl font-semibold tracking-tight text-zinc-900">訂閱會員引擎 MVP</h1>
         <p className="text-base leading-relaxed text-zinc-600">
           使用 mock 資料即可本地體驗：訂閱週期、出貨前確認、加購與購物金流程。接上 Supabase 時請套用{" "}
@@ -36,7 +36,7 @@ export default function Home() {
             href="/admin"
             className="text-sm font-medium text-zinc-600 underline-offset-4 hover:underline"
           >
-            Admin 後台
+            管理後台
           </Link>
         </div>
       </main>

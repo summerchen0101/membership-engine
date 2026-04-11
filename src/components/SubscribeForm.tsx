@@ -103,7 +103,7 @@ export function SubscribeForm({ selectedPlanId }: SubscribeFormProps) {
       </div>
       <div>
         <label className="text-sm font-medium text-zinc-700" htmlFor="sub-email">
-          Email
+          電子郵件
         </label>
         <input
           id="sub-email"
@@ -113,7 +113,7 @@ export function SubscribeForm({ selectedPlanId }: SubscribeFormProps) {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className={fieldClass}
-          placeholder="you@example.com"
+          placeholder="例如：ming@mail.com"
         />
         {errors.email ? <p className="mt-1 text-sm text-red-600">{errors.email}</p> : null}
       </div>

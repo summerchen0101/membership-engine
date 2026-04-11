@@ -4,14 +4,9 @@ import { SubscriptionPlanCard } from "@/components/SubscriptionPlanCard";
 import { SubscribeForm } from "@/components/SubscribeForm";
 import type { GetSubscriptionPlansResponse } from "@/types/api";
 import type { SubscriptionPlan } from "@/types/database";
+import { planPacksSubtitle } from "@/lib/admin-ui-labels";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-
-function packsLabel(plan: SubscriptionPlan): string {
-  const n = plan.metadata?.packs_per_month;
-  if (typeof n === "number") return `${n} packs / month`;
-  return plan.billing_interval;
-}
 
 export default function SubscribePage() {
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
@@ -49,7 +44,7 @@ export default function SubscribePage() {
     <div className="flex min-h-dvh flex-1 flex-col bg-white px-4 py-12">
       <div className="mx-auto max-w-3xl space-y-10">
         <header className="space-y-2 text-center sm:text-left">
-          <p className="text-sm font-semibold text-violet-600">Subscribe</p>
+          <p className="text-sm font-semibold text-violet-600">訂閱</p>
           <h1 className="text-3xl font-semibold tracking-tight text-zinc-900">選擇訂閱方案</h1>
           <p className="text-sm text-zinc-600">選擇每月包數、填寫聯絡方式後即可開始訂閱。</p>
           <Link
@@ -75,7 +70,7 @@ export default function SubscribePage() {
                   plan={plan}
                   selected={plan.id === selectedPlanId}
                   recommended={plan.metadata?.recommended === true}
-                  packsLabel={packsLabel(plan)}
+                  packsLabel={planPacksSubtitle(plan)}
                   onSelect={() => setSelectedPlanId(plan.id)}
                 />
               ))}

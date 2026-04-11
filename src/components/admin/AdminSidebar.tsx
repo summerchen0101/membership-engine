@@ -15,9 +15,9 @@ export function AdminSidebar() {
     <aside className="flex min-h-dvh w-52 shrink-0 flex-col border-r border-zinc-200 bg-white">
       <div className="border-b border-zinc-200 px-4 py-4">
         <Link href="/admin" className="text-sm font-semibold text-zinc-900">
-          Admin
+          管理後台
         </Link>
-        <p className="mt-0.5 text-xs text-zinc-500">membership-engine</p>
+        <p className="mt-0.5 text-xs text-zinc-500">訂閱與訂單</p>
       </div>
       <nav className="flex flex-col gap-0.5 p-2">
         {links.map((l) => (

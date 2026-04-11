@@ -14,9 +14,7 @@ export default async function AdminShipmentsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-zinc-900">待出貨</h1>
-        <p className="mt-1 text-sm text-zinc-500">
-          填寫追蹤號碼後標記已出貨（訂單狀態將改為 fulfilled）
-        </p>
+        <p className="mt-1 text-sm text-zinc-500">填寫物流單號後標記已出貨（訂單狀態將變為「已完成」）。</p>
       </div>
 
       {error ? (

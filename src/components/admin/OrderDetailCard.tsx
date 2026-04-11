@@ -1,4 +1,5 @@
 import { formatMoney } from "@/lib/format-money";
+import { orderStatusLabel } from "@/lib/admin-ui-labels";
 import type { AdminOrderDetail } from "@/types/admin";
 
 type Props = { order: AdminOrderDetail };
@@ -8,16 +9,16 @@ export function OrderDetailCard({ order }: Props) {
     <div className="space-y-6 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <h3 className="text-xs font-semibold uppercase text-zinc-500">顧客</h3>
+          <h3 className="text-xs font-semibold text-zinc-500">顧客</h3>
           <p className="mt-1 font-medium text-zinc-900">{order.user.display_name ?? "—"}</p>
           <p className="text-sm text-zinc-600">{order.user.email ?? "—"}</p>
           <p className="text-sm text-zinc-600">{order.user.phone ?? "—"}</p>
           <p className="mt-2 text-sm text-zinc-600 whitespace-pre-wrap">{order.user.address ?? "—"}</p>
         </div>
         <div>
-          <h3 className="text-xs font-semibold uppercase text-zinc-500">訂單</h3>
+          <h3 className="text-xs font-semibold text-zinc-500">訂單</h3>
           <p className="mt-1 text-sm">
-            狀態 <span className="font-medium">{order.status}</span>
+            狀態 <span className="font-medium">{orderStatusLabel(order.status)}</span>
           </p>
           <p className="text-sm">
             小計 {formatMoney(order.subtotal_cents, order.currency)} · 折抵{" "}
@@ -34,7 +35,7 @@ export function OrderDetailCard({ order }: Props) {
       </div>
 
       <div>
-        <h3 className="text-xs font-semibold uppercase text-zinc-500">明細（含加購）</h3>
+        <h3 className="text-xs font-semibold text-zinc-500">明細（含加購）</h3>
         <ul className="mt-2 divide-y divide-zinc-100 rounded-lg border border-zinc-100">
           {order.lines.map((line, i) => (
             <li
@@ -61,7 +62,7 @@ export function OrderDetailCard({ order }: Props) {
 
       {order.addon_lines.length > 0 ? (
         <div>
-          <h3 className="text-xs font-semibold uppercase text-violet-600">加購摘要</h3>
+          <h3 className="text-xs font-semibold text-violet-600">加購摘要</h3>
           <ul className="mt-2 text-sm text-zinc-700">
             {order.addon_lines.map((line, i) => (
               <li key={i}>

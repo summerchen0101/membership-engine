@@ -1,5 +1,6 @@
 "use client";
 
+import { billingIntervalLabel } from "@/lib/admin-ui-labels";
 import { formatMoney } from "@/lib/format-money";
 import type { SubscriptionPlan } from "@/types/database";
 
@@ -42,7 +43,7 @@ export function SubscriptionPlanCard({
       ) : null}
       <span className="mt-4 text-2xl font-bold text-zinc-900">
         {formatMoney(plan.price_cents, plan.currency)}
-        <span className="ml-1 text-sm font-normal text-zinc-500">/ month</span>
+        <span className="ml-1 text-sm font-normal text-zinc-500">／{billingIntervalLabel(plan.billing_interval)}</span>
       </span>
     </button>
   );

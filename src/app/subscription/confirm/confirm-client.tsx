@@ -1,5 +1,6 @@
 "use client";
 
+import { billingIntervalLabel, cycleStatusLabel } from "@/lib/admin-ui-labels";
 import { DEMO_SUBSCRIPTION_ID } from "@/lib/demo";
 import { formatMoney } from "@/lib/format-money";
 import { addonUnitPriceCents } from "@/lib/product-pricing";
@@ -170,7 +171,7 @@ export function SubscriptionConfirmClient() {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-8">
       <header className="space-y-2">
-        <p className="text-sm font-medium text-violet-600">Membership Engine</p>
+        <p className="text-sm font-medium text-violet-600">訂閱確認</p>
         <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">訂單確認</h1>
         <p className="text-sm text-zinc-600">
           確認本期訂閱、選擇加購並分配購物金折抵。送出後此週期僅能確認一次；重複送出會被拒絕。
@@ -190,7 +191,9 @@ export function SubscriptionConfirmClient() {
           <p className="text-sm text-zinc-600">{data.plan.description}</p>
           <p className="pt-2 text-2xl font-semibold text-zinc-900">
             {formatMoney(data.plan.price_cents, planCurrency)}
-            <span className="ml-2 text-sm font-normal text-zinc-500">/ {data.plan.billing_interval}</span>
+            <span className="ml-2 text-sm font-normal text-zinc-500">
+              ／{billingIntervalLabel(data.plan.billing_interval)}
+            </span>
           </p>
         </div>
       </section>
@@ -272,7 +275,7 @@ export function SubscriptionConfirmClient() {
                           />
                         </label>
                         <label className="text-sm text-zinc-600">
-                          折抵（分；此列最多 {lineMaxCents}）
+                          購物金折抵（此列最多 {formatMoney(lineMaxCents, p.currency)}）
                           <input
                             type="number"
                             min={0}
@@ -303,11 +306,11 @@ export function SubscriptionConfirmClient() {
         <h2 className="text-lg font-medium text-zinc-900">本週期</h2>
         <div className="mt-3 space-y-2 text-sm text-zinc-700">
           <p>
-            狀態：<span className="font-semibold">{cycle?.status}</span>
+            狀態：<span className="font-semibold">{cycle ? cycleStatusLabel(cycle.status) : "—"}</span>
           </p>
-          <p>帳務日（cycle_date）：{data.cycle_date}</p>
+          <p>本期帳務日：{data.cycle_date}</p>
           <p>
-            週期：{cycle?.period_start} → {cycle?.period_end}
+            計費區間：{cycle?.period_start} → {cycle?.period_end}
           </p>
         </div>
         {!canEdit && (
