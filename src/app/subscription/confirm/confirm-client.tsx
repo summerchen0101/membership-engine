@@ -1,6 +1,6 @@
 "use client";
 
-import { billingIntervalLabel, cycleStatusLabel } from "@/lib/admin-ui-labels";
+import { billingIntervalLabel } from "@/lib/admin-ui-labels";
 import { DEMO_SUBSCRIPTION_ID } from "@/lib/demo";
 import { formatMoney } from "@/lib/format-money";
 import { centsToYuanInputValue, yuanToCents } from "@/lib/twd-money";
@@ -23,8 +23,7 @@ export function SubscriptionConfirmClient() {
 
   const [data, setData] = useState<GetSubscriptionConfirmResponse | null>(null);
   const [addonQty, setAddonQty] = useState<Record<string, number>>({});
-  /** Per product, shopping credit applied to that line (cents). */
-  const [creditByProduct, setCreditByProduct] = useState<Record<string, number>>({});
+  const [requestedAddonCreditCents, setRequestedAddonCreditCents] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -41,17 +40,16 @@ export function SubscriptionConfirmClient() {
       const json = (await res.json()) as GetSubscriptionConfirmResponse;
       setData(json);
       const qty: Record<string, number> = {};
-      const credit: Record<string, number> = {};
       for (const p of json.addon_products) {
         qty[p.id] = 0;
-        credit[p.id] = 0;
       }
+      let totalRequestedCredit = 0;
       for (const row of json.existing_addons) {
         qty[row.product_id] = row.quantity;
-        credit[row.product_id] = row.credit_used_cents;
+        totalRequestedCredit += row.credit_used_cents;
       }
       setAddonQty(qty);
-      setCreditByProduct(credit);
+      setRequestedAddonCreditCents(totalRequestedCredit);
     } catch (e) {
       setError(e instanceof Error ? e.message : "載入失敗");
       setData(null);
@@ -96,40 +94,58 @@ export function SubscriptionConfirmClient() {
     return [...m.values()].sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title));
   }, [data]);
 
-  const totalCreditRequested = useMemo(() => {
-    if (!data) return 0;
-    let sum = 0;
-    for (const p of data.addon_products) {
-      const q = addonQty[p.id] ?? 0;
-      if (q <= 0) continue;
-      sum += Math.max(0, creditByProduct[p.id] ?? 0);
-    }
-    return sum;
-  }, [data, addonQty, creditByProduct]);
-
   const addonCurrency = data?.addon_products[0]?.currency ?? "TWD";
+  const selectedAddonLines = useMemo(() => {
+    if (!data) return [];
+    let remainingCredit = Math.max(0, requestedAddonCreditCents);
+    return data.addon_products
+      .map((product) => {
+        const quantity = addonQty[product.id] ?? 0;
+        if (quantity <= 0) return null;
+        const unit = addonUnitPriceCents(product);
+        const subtotal = unit * quantity;
+        const credit = Math.min(remainingCredit, subtotal);
+        remainingCredit -= credit;
+        return { product, quantity, subtotal, credit };
+      })
+      .filter((row): row is NonNullable<typeof row> => row != null);
+  }, [data, addonQty, requestedAddonCreditCents]);
+  const totalCreditRequested = useMemo(
+    () => selectedAddonLines.reduce((sum, line) => sum + line.credit, 0),
+    [selectedAddonLines],
+  );
+  const planSubtotal = data?.plan.price_cents ?? 0;
+  const orderTotal = Math.max(0, planSubtotal + addonPreviewTotal - totalCreditRequested);
+  const maxAddonCreditAllowed = Math.min(available, addonPreviewTotal);
+
+  const setQty = (productId: string, next: number) => {
+    const value = Math.max(0, Math.floor(next) || 0);
+    setAddonQty((m) => ({ ...m, [productId]: value }));
+  };
 
   const buildAddonsPayload = (zeroAll: boolean) => {
     if (!data) return [];
     const out: { product_id: string; quantity: number; credit_used_cents: number }[] = [];
-    for (const p of data.addon_products) {
-      const q = zeroAll ? 0 : addonQty[p.id] ?? 0;
+    for (const line of selectedAddonLines) {
+      const q = zeroAll ? 0 : line.quantity;
       if (q <= 0) continue;
-      const lineMax = addonUnitPriceCents(p) * q;
-      const c = Math.min(Math.max(0, creditByProduct[p.id] ?? 0), lineMax);
-      out.push({ product_id: p.id, quantity: q, credit_used_cents: c });
+      out.push({
+        product_id: line.product.id,
+        quantity: q,
+        credit_used_cents: line.credit,
+      });
     }
     return out;
   };
 
-  const postConfirm = async (zeroAll: boolean) => {
+  const postConfirm = async () => {
     if (!data || !cycle || !canEdit) return;
     setBusy(true);
     setMessage(null);
     setError(null);
     try {
-      const addons = buildAddonsPayload(zeroAll);
-      if (!zeroAll && totalCreditRequested > available) {
+      const addons = buildAddonsPayload(false);
+      if (totalCreditRequested > available) {
         setError("購物金折抵總額超過可用餘額");
         setBusy(false);
         return;
@@ -144,7 +160,7 @@ export function SubscriptionConfirmClient() {
         }),
       });
       if (!res.ok) throw new Error(await res.text());
-      setMessage(zeroAll ? "已確認本週期（不加購）" : "已確認本週期與加購內容");
+      setMessage("已送出本期訂單確認");
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "確認失敗");
@@ -155,7 +171,7 @@ export function SubscriptionConfirmClient() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-zinc-600 shadow-sm">
+      <div className="relative mx-auto max-w-[1040px] rounded-[28px] border border-white/70 bg-white/80 p-8 text-zinc-600 shadow-[0_18px_50px_rgba(36,26,77,0.08)] backdrop-blur">
         載入中…
       </div>
     );
@@ -163,46 +179,46 @@ export function SubscriptionConfirmClient() {
 
   if (!data) {
     return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-red-800 shadow-sm">
+      <div className="relative mx-auto max-w-[1040px] rounded-[28px] border border-red-200 bg-red-50 p-8 text-red-800 shadow-[0_18px_50px_rgba(36,26,77,0.08)]">
         {error ?? "找不到訂閱"}
       </div>
     );
   }
 
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-8">
+    <div className="relative mx-auto flex max-w-[1040px] flex-col gap-8">
       <header className="space-y-2">
-        <p className="text-sm font-medium text-violet-600">訂閱確認</p>
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">訂單確認</h1>
-        <p className="text-sm text-zinc-600">
+        <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">訂閱確認</p>
+        <h1 className="text-[2.1rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.4rem]">訂單確認</h1>
+        <p className="max-w-3xl text-base font-medium leading-8 text-zinc-500">
           確認本期訂閱、選擇加購並分配購物金折抵。送出後此週期僅能確認一次；重複送出會被拒絕。
         </p>
         <Link
           href="/"
-          className="inline-flex text-sm font-medium text-violet-600 underline-offset-4 hover:underline"
+          className="inline-flex text-sm font-semibold text-[#6351dc] underline-offset-4 hover:underline"
         >
           回到首頁
         </Link>
       </header>
 
-      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-        <h2 className="text-lg font-medium text-zinc-900">訂閱方案</h2>
-        <div className="mt-4 space-y-1">
-          <p className="text-base font-medium">{data.plan.name}</p>
-          <p className="text-sm text-zinc-600">{data.plan.description}</p>
-          <p className="pt-2 text-2xl font-semibold text-zinc-900">
+      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">訂閱方案</h2>
+        <div className="mt-4 space-y-2">
+          <p className="text-[1.45rem] font-black tracking-[-0.035em] text-zinc-900">{data.plan.name}</p>
+          <p className="text-sm leading-7 text-zinc-500">{data.plan.description}</p>
+          <p className="pt-1 text-[1.75rem] font-black tracking-[-0.035em] text-zinc-900">
             {formatMoney(data.plan.price_cents, planCurrency)}
-            <span className="ml-2 text-sm font-normal text-zinc-500">
+            <span className="ml-2 text-base font-medium text-zinc-500">
               ／{billingIntervalLabel(data.plan.billing_interval)}
             </span>
           </p>
         </div>
       </section>
 
-      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-        <h2 className="text-lg font-medium text-zinc-900">購物金</h2>
-        <p className="mt-1 text-sm text-zinc-600">本期可用（結帳幣值以方案為準顯示）</p>
-        <p className="mt-3 text-3xl font-semibold text-emerald-700">
+      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">購物金</h2>
+        <p className="mt-1 text-sm leading-7 text-zinc-500">本期可用（結帳幣值以方案為準顯示）</p>
+        <p className="mt-3 text-[1.45rem] font-black tracking-[-0.03em] text-emerald-700">
           你有 {formatMoney(available, planCurrency)} 可用
         </p>
         {totalCreditRequested > 0 && (
@@ -212,38 +228,36 @@ export function SubscriptionConfirmClient() {
         )}
       </section>
 
-      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-lg font-medium text-zinc-900">可加購商品</h2>
-          <span className="text-sm text-zinc-500">
+          <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">可加購商品</h2>
+          <span className="text-sm font-medium text-zinc-500">
             加購小計 {formatMoney(addonPreviewTotal, addonCurrency)}
           </span>
         </div>
-        <p className="mt-2 text-xs text-zinc-500">預設不加購（數量為 0）。有加購時可為每一項分配折抵金額。</p>
+        <p className="mt-2 text-sm leading-7 text-zinc-500">預設不加購（數量為 0）。有加購時可為每一項分配折抵金額。</p>
         <div className="mt-4 space-y-8">
           {addonGroups.map((group) => (
             <section key={group.key}>
-              <h3 className="border-b border-zinc-200 pb-2 text-sm font-semibold text-zinc-800">
+              <h3 className="border-b border-[#eee5da] pb-3 text-base font-bold text-zinc-800">
                 {group.title}
               </h3>
-              <ul className="divide-y divide-zinc-100">
+              <ul className="divide-y divide-[#f1ebe3]">
                 {group.items.map((p) => {
                   const q = addonQty[p.id] ?? 0;
                   const unit = addonUnitPriceCents(p);
                   const list = listPriceCents(p);
                   const savePerUnit = list != null && list > unit ? list - unit : 0;
-                  const lineMaxCents = q * unit;
-                  const creditCents = Math.min(Math.max(0, creditByProduct[p.id] ?? 0), lineMaxCents || 0);
                   return (
                     <li
                       key={p.id}
-                      className="flex flex-col gap-3 py-4 sm:flex-row sm:items-start sm:justify-between"
+                      className="flex flex-col gap-5 py-6 sm:flex-row sm:items-start sm:justify-between"
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="font-medium text-zinc-900">{p.name}</p>
-                        <p className="text-sm text-zinc-600">{p.description}</p>
-                        <div className="mt-1 flex flex-wrap items-baseline gap-2 text-sm">
-                          <span className="font-medium text-zinc-800">
+                        <p className="text-[1.22rem] font-black tracking-[-0.025em] text-zinc-900">{p.name}</p>
+                        <p className="mt-1 text-sm leading-7 text-zinc-500">{p.description}</p>
+                        <div className="mt-2 flex flex-wrap items-baseline gap-2 text-base">
+                          <span className="font-bold text-zinc-800">
                             加購價 {formatMoney(unit, p.currency)}
                           </span>
                           {list != null && list > unit && (
@@ -259,48 +273,17 @@ export function SubscriptionConfirmClient() {
                           )}
                         </div>
                       </div>
-                      <div className="flex shrink-0 flex-col gap-3 sm:w-56">
-                        <label className="text-sm text-zinc-600">
+                      <div className="flex shrink-0 flex-col gap-4 sm:w-[250px]">
+                        <label className="text-sm font-semibold text-zinc-500">
                           數量
-                          <input
-                            type="number"
-                            min={0}
-                            disabled={!canEdit || busy}
-                            value={q}
-                            onChange={(e) => {
-                              const n = Math.max(0, Math.floor(Number(e.target.value)) || 0);
-                              setAddonQty((m) => ({ ...m, [p.id]: n }));
-                              if (n === 0) setCreditByProduct((m) => ({ ...m, [p.id]: 0 }));
-                            }}
-                            className="ml-2 w-full rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-right text-zinc-900 disabled:opacity-50"
-                          />
-                        </label>
-                        <label className="text-sm text-zinc-600">
-                          購物金折抵（元，此列最多 {formatMoney(lineMaxCents, p.currency)}）
-                          <input
-                            type="number"
-                            min={0}
-                            max={lineMaxCents / 100}
-                            step="0.01"
-                            disabled={!canEdit || busy || q <= 0}
-                            value={(() => {
-                              if (q <= 0) return "";
-                              const c = Math.min(creditCents, lineMaxCents);
-                              return c === 0 ? "0" : centsToYuanInputValue(c);
-                            })()}
-                            onChange={(e) => {
-                              const raw = e.target.value.trim();
-                              if (raw === "") {
-                                setCreditByProduct((m) => ({ ...m, [p.id]: 0 }));
-                                return;
-                              }
-                              const yuan = Number.parseFloat(raw.replace(/,/g, ""));
-                              if (!Number.isFinite(yuan) || yuan < 0) return;
-                              const cents = Math.min(yuanToCents(yuan), lineMaxCents);
-                              setCreditByProduct((m) => ({ ...m, [p.id]: cents }));
-                            }}
-                            className="ml-2 w-full rounded-lg border border-zinc-200 bg-white px-2 py-1.5 text-right text-zinc-900 disabled:opacity-50"
-                          />
+                          <div className="mt-2">
+                            <QuantityStepper
+                              value={q}
+                              disabled={!canEdit || busy}
+                              onDecrease={() => setQty(p.id, q - 1)}
+                              onIncrease={() => setQty(p.id, q + 1)}
+                            />
+                          </div>
                         </label>
                       </div>
                     </li>
@@ -312,22 +295,94 @@ export function SubscriptionConfirmClient() {
         </div>
       </section>
 
-      <section className="rounded-2xl border border-zinc-100 bg-zinc-50 p-6">
-        <h2 className="text-lg font-medium text-zinc-900">本週期</h2>
-        <div className="mt-3 space-y-2 text-sm text-zinc-700">
-          <p>
-            狀態：<span className="font-semibold">{cycle ? cycleStatusLabel(cycle.status) : "—"}</span>
-          </p>
-          <p>本期帳務日：{data.cycle_date}</p>
-          <p>
-            計費區間：{cycle?.period_start} → {cycle?.period_end}
-          </p>
+      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">總金額確認</h2>
+        <div className="mt-5 space-y-4">
+          <div className="rounded-[22px] bg-[#faf7f2] px-5 py-4">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-sm font-bold text-zinc-900">{data.plan.name}</p>
+                <p className="mt-1 text-sm text-zinc-500">方案金額</p>
+              </div>
+              <p className="text-sm font-bold text-zinc-900">{formatMoney(planSubtotal, planCurrency)}</p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between text-sm font-semibold text-zinc-500">
+              <span>方案 + 加購商品</span>
+              <span>{selectedAddonLines.length === 0 ? "無加購" : `${selectedAddonLines.length} 項加購`}</span>
+            </div>
+            {selectedAddonLines.length === 0 ? (
+              <div className="rounded-[22px] border border-dashed border-[#e5ddd2] px-5 py-4 text-sm text-zinc-400">
+                目前沒有加購商品
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {selectedAddonLines.map(({ product, quantity, subtotal, credit }) => (
+                  <div key={product.id} className="rounded-[22px] border border-[#eee5da] bg-white px-5 py-4">
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="text-sm font-bold text-zinc-900">{product.name}</p>
+                        <p className="mt-1 text-sm text-zinc-500">數量 {quantity}</p>
+                        {credit > 0 ? (
+                          <p className="mt-1 text-sm font-semibold text-emerald-700">
+                            扣抵購物金 {formatMoney(credit, product.currency)}
+                          </p>
+                        ) : null}
+                      </div>
+                      <p className="text-sm font-bold text-zinc-900">{formatMoney(subtotal, product.currency)}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-[24px] bg-[#f6f1ff] px-5 py-5">
+            <div className="space-y-2 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-500">方案金額</span>
+                <span className="font-bold text-zinc-900">{formatMoney(planSubtotal, planCurrency)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-500">加購商品小計</span>
+                <span className="font-bold text-zinc-900">{formatMoney(addonPreviewTotal, addonCurrency)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-zinc-500">扣抵的購物金（加購商品）</span>
+                <span className="font-bold text-emerald-700">- {formatMoney(totalCreditRequested, addonCurrency)}</span>
+              </div>
+            </div>
+            <div className="mt-4">
+              <label className="text-sm font-semibold text-zinc-500">
+                統一輸入本次要扣的購物金（最多 {formatMoney(maxAddonCreditAllowed, addonCurrency)}）
+                <div className="mt-2">
+                  <CreditInput
+                    disabled={!canEdit || busy || addonPreviewTotal <= 0}
+                    value={requestedAddonCreditCents === 0 ? "0" : centsToYuanInputValue(totalCreditRequested)}
+                    onChange={(raw) => {
+                      const trimmed = raw.trim();
+                      if (trimmed === "") {
+                        setRequestedAddonCreditCents(0);
+                        return;
+                      }
+                      const yuan = Number.parseFloat(trimmed.replace(/,/g, ""));
+                      if (!Number.isFinite(yuan) || yuan < 0) return;
+                      setRequestedAddonCreditCents(Math.min(yuanToCents(yuan), maxAddonCreditAllowed));
+                    }}
+                  />
+                </div>
+              </label>
+            </div>
+            <div className="mt-4 flex items-center justify-between border-t border-[#ddd3fb] pt-4">
+              <span className="text-base font-semibold text-zinc-700">總金額確認</span>
+              <span className="text-[1.6rem] font-black tracking-[-0.03em] text-[#6351dc]">
+                {formatMoney(orderTotal, planCurrency)}
+              </span>
+            </div>
+          </div>
         </div>
-        {!canEdit && (
-          <p className="mt-3 text-sm text-amber-800">
-            此週期已確認或已出帳，無法再次編輯加購與折抵。
-          </p>
-        )}
       </section>
 
       {message && (
@@ -340,27 +395,89 @@ export function SubscriptionConfirmClient() {
           {error}
         </p>
       )}
+      {!canEdit && (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          此週期已確認或已出帳，無法再次編輯加購與折抵。
+        </p>
+      )}
 
       {canEdit && (
         <div className="flex flex-col gap-3 sm:flex-row">
+          <Link
+            href={`/subscribe?plan=${encodeURIComponent(data.plan.slug)}`}
+            className="inline-flex h-13 flex-1 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-6 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50"
+          >
+            重選方案
+          </Link>
           <button
             type="button"
-            onClick={() => void postConfirm(true)}
+            onClick={() => void postConfirm()}
             disabled={busy}
-            className="inline-flex h-12 flex-1 items-center justify-center rounded-2xl border border-zinc-300 bg-white px-6 text-sm font-semibold text-zinc-800 shadow-sm transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-13 flex-1 items-center justify-center rounded-full bg-[#6351dc] px-6 text-sm font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {busy ? "處理中…" : "確認訂單（不加購）"}
-          </button>
-          <button
-            type="button"
-            onClick={() => void postConfirm(false)}
-            disabled={busy}
-            className="inline-flex h-12 flex-1 items-center justify-center rounded-2xl bg-violet-600 px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-violet-500 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {busy ? "處理中…" : "加購後確認"}
+            {busy ? "處理中…" : "送出訂購"}
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+function QuantityStepper({
+  value,
+  disabled,
+  onDecrease,
+  onIncrease,
+}: {
+  value: number;
+  disabled: boolean;
+  onDecrease: () => void;
+  onIncrease: () => void;
+}) {
+  return (
+    <div className="flex items-center rounded-[18px] border border-[#e5ddd2] bg-[#fbf8f4] p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]">
+      <button
+        type="button"
+        disabled={disabled || value <= 0}
+        onClick={onDecrease}
+        className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-white text-xl font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-40"
+      >
+        −
+      </button>
+      <div className="flex-1 text-center text-[1.1rem] font-black tracking-[-0.02em] text-zinc-900">{value}</div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onIncrease}
+        className="flex h-11 w-11 items-center justify-center rounded-[14px] bg-[#6351dc] text-xl font-semibold text-white transition hover:bg-[#5543d4] disabled:opacity-40"
+      >
+        +
+      </button>
+    </div>
+  );
+}
+
+function CreditInput({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="flex items-center rounded-[18px] border border-[#e5ddd2] bg-[#fbf8f4] px-4 py-3">
+      <span className="text-base font-bold text-zinc-400">$</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="ml-2 w-full bg-transparent text-right text-base font-bold text-zinc-900 outline-none placeholder:text-zinc-300 disabled:opacity-50"
+        placeholder="0"
+      />
     </div>
   );
 }
