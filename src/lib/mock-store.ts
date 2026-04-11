@@ -108,6 +108,10 @@ export class MockStore {
         homepage_slot: 1,
         original_price_cents: 1100_00,
         card_eyebrow: "輕鬆隨享",
+        monthly_credit_cents: 100_00,
+        birthday_credit_cents: 150_00,
+        member_day_benefit: "會員日加碼 95 折",
+        benefit_notes: "適合初次開始建立每日堅果習慣",
       },
       active: true,
       created_at: t,
@@ -129,6 +133,10 @@ export class MockStore {
         original_price_cents: 1620_00,
         card_eyebrow: "活力日常",
         recommended: true,
+        monthly_credit_cents: 200_00,
+        birthday_credit_cents: 300_00,
+        member_day_benefit: "會員日加碼 9 折",
+        benefit_notes: "每月固定補充，最適合日常主力方案",
       },
       active: true,
       created_at: t,
@@ -149,6 +157,10 @@ export class MockStore {
         homepage_slot: 3,
         original_price_cents: 2750_00,
         card_eyebrow: "健康共享",
+        monthly_credit_cents: 300_00,
+        birthday_credit_cents: 500_00,
+        member_day_benefit: "會員日加碼 88 折",
+        benefit_notes: "家庭共享或高頻消耗都更划算",
       },
       active: true,
       created_at: t,
@@ -515,6 +527,10 @@ export class MockStore {
     original_price_cents?: number | null;
     recommended?: boolean;
     card_eyebrow?: string | null;
+    monthly_credit_cents?: number | null;
+    birthday_credit_cents?: number | null;
+    member_day_benefit?: string | null;
+    benefit_notes?: string | null;
   }): SubscriptionPlan {
     this.seed();
     const slug = input.slug.trim();
@@ -543,6 +559,16 @@ export class MockStore {
           : {}),
         ...(input.recommended ? { recommended: true } : {}),
         ...(input.card_eyebrow?.trim() ? { card_eyebrow: input.card_eyebrow.trim() } : {}),
+        ...(input.monthly_credit_cents != null
+          ? { monthly_credit_cents: Math.max(0, Math.floor(input.monthly_credit_cents)) }
+          : {}),
+        ...(input.birthday_credit_cents != null
+          ? { birthday_credit_cents: Math.max(0, Math.floor(input.birthday_credit_cents)) }
+          : {}),
+        ...(input.member_day_benefit?.trim()
+          ? { member_day_benefit: input.member_day_benefit.trim() }
+          : {}),
+        ...(input.benefit_notes?.trim() ? { benefit_notes: input.benefit_notes.trim() } : {}),
       },
       active: input.active !== false,
       created_at: t,
@@ -568,6 +594,10 @@ export class MockStore {
       original_price_cents?: number | null;
       recommended?: boolean;
       card_eyebrow?: string | null;
+      monthly_credit_cents?: number | null;
+      birthday_credit_cents?: number | null;
+      member_day_benefit?: string | null;
+      benefit_notes?: string | null;
     },
   ): SubscriptionPlan | null {
     this.seed();
@@ -610,6 +640,24 @@ export class MockStore {
       const value = patch.card_eyebrow?.trim();
       if (value) metadata.card_eyebrow = value;
       else delete metadata.card_eyebrow;
+    }
+    if (patch.monthly_credit_cents !== undefined) {
+      if (patch.monthly_credit_cents == null) delete metadata.monthly_credit_cents;
+      else metadata.monthly_credit_cents = Math.max(0, Math.floor(patch.monthly_credit_cents));
+    }
+    if (patch.birthday_credit_cents !== undefined) {
+      if (patch.birthday_credit_cents == null) delete metadata.birthday_credit_cents;
+      else metadata.birthday_credit_cents = Math.max(0, Math.floor(patch.birthday_credit_cents));
+    }
+    if (patch.member_day_benefit !== undefined) {
+      const value = patch.member_day_benefit?.trim();
+      if (value) metadata.member_day_benefit = value;
+      else delete metadata.member_day_benefit;
+    }
+    if (patch.benefit_notes !== undefined) {
+      const value = patch.benefit_notes?.trim();
+      if (value) metadata.benefit_notes = value;
+      else delete metadata.benefit_notes;
     }
 
     const next: SubscriptionPlan = {

@@ -41,6 +41,10 @@ export async function sbCreateSubscriptionPlan(input: {
   original_price_cents?: number | null;
   recommended?: boolean;
   card_eyebrow?: string | null;
+  monthly_credit_cents?: number | null;
+  birthday_credit_cents?: number | null;
+  member_day_benefit?: string | null;
+  benefit_notes?: string | null;
 }): Promise<SubscriptionPlan> {
   const supabase = createServiceRoleClient();
   const t = nowIso();
@@ -64,6 +68,16 @@ export async function sbCreateSubscriptionPlan(input: {
         : {}),
       ...(input.recommended ? { recommended: true } : {}),
       ...(input.card_eyebrow?.trim() ? { card_eyebrow: input.card_eyebrow.trim() } : {}),
+      ...(input.monthly_credit_cents != null
+        ? { monthly_credit_cents: Math.max(0, Math.floor(input.monthly_credit_cents)) }
+        : {}),
+      ...(input.birthday_credit_cents != null
+        ? { birthday_credit_cents: Math.max(0, Math.floor(input.birthday_credit_cents)) }
+        : {}),
+      ...(input.member_day_benefit?.trim()
+        ? { member_day_benefit: input.member_day_benefit.trim() }
+        : {}),
+      ...(input.benefit_notes?.trim() ? { benefit_notes: input.benefit_notes.trim() } : {}),
     },
     active: input.active !== false,
     created_at: t,
@@ -93,6 +107,10 @@ export async function sbUpdateSubscriptionPlan(
     original_price_cents?: number | null;
     recommended?: boolean;
     card_eyebrow?: string | null;
+    monthly_credit_cents?: number | null;
+    birthday_credit_cents?: number | null;
+    member_day_benefit?: string | null;
+    benefit_notes?: string | null;
   },
 ): Promise<SubscriptionPlan | null> {
   const supabase = createServiceRoleClient();
@@ -135,6 +153,24 @@ export async function sbUpdateSubscriptionPlan(
     const value = patch.card_eyebrow?.trim();
     if (value) metadata.card_eyebrow = value;
     else delete metadata.card_eyebrow;
+  }
+  if (patch.monthly_credit_cents !== undefined) {
+    if (patch.monthly_credit_cents == null) delete metadata.monthly_credit_cents;
+    else metadata.monthly_credit_cents = Math.max(0, Math.floor(patch.monthly_credit_cents));
+  }
+  if (patch.birthday_credit_cents !== undefined) {
+    if (patch.birthday_credit_cents == null) delete metadata.birthday_credit_cents;
+    else metadata.birthday_credit_cents = Math.max(0, Math.floor(patch.birthday_credit_cents));
+  }
+  if (patch.member_day_benefit !== undefined) {
+    const value = patch.member_day_benefit?.trim();
+    if (value) metadata.member_day_benefit = value;
+    else delete metadata.member_day_benefit;
+  }
+  if (patch.benefit_notes !== undefined) {
+    const value = patch.benefit_notes?.trim();
+    if (value) metadata.benefit_notes = value;
+    else delete metadata.benefit_notes;
   }
 
   const updates: Record<string, unknown> = {

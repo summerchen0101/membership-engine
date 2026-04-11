@@ -27,7 +27,11 @@ export async function PATCH(req: Request, ctx: Params) {
     body.homepage_slot !== undefined ||
     body.original_price_cents !== undefined ||
     body.recommended !== undefined ||
-    body.card_eyebrow !== undefined;
+    body.card_eyebrow !== undefined ||
+    body.monthly_credit_cents !== undefined ||
+    body.birthday_credit_cents !== undefined ||
+    body.member_day_benefit !== undefined ||
+    body.benefit_notes !== undefined;
   if (!hasPatch) return NextResponse.json({ error: "No fields to update" }, { status: 400 });
 
   try {

@@ -39,6 +39,22 @@ export function isHomepageRecommended(plan: SubscriptionPlan): boolean {
   return metaBool(plan, "recommended");
 }
 
+export function planMonthlyCreditCents(plan: SubscriptionPlan): number | null {
+  return metaNumber(plan, "monthly_credit_cents");
+}
+
+export function planBirthdayCreditCents(plan: SubscriptionPlan): number | null {
+  return metaNumber(plan, "birthday_credit_cents");
+}
+
+export function planMemberDayBenefit(plan: SubscriptionPlan): string | null {
+  return metaString(plan, "member_day_benefit");
+}
+
+export function planBenefitNotes(plan: SubscriptionPlan): string | null {
+  return metaString(plan, "benefit_notes");
+}
+
 export function pickHomepagePlans(plans: SubscriptionPlan[], count = 3): SubscriptionPlan[] {
   const active = plans.filter((plan) => plan.active);
   const slotAssigned = active

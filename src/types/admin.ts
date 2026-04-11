@@ -78,6 +78,10 @@ export interface CreateAdminPlanBody {
   original_price_cents?: number | null;
   recommended?: boolean;
   card_eyebrow?: string | null;
+  monthly_credit_cents?: number | null;
+  birthday_credit_cents?: number | null;
+  member_day_benefit?: string | null;
+  benefit_notes?: string | null;
 }
 
 export interface PatchAdminPlanBody {
@@ -94,6 +98,10 @@ export interface PatchAdminPlanBody {
   original_price_cents?: number | null;
   recommended?: boolean;
   card_eyebrow?: string | null;
+  monthly_credit_cents?: number | null;
+  birthday_credit_cents?: number | null;
+  member_day_benefit?: string | null;
+  benefit_notes?: string | null;
 }
 
 export interface AdjustAdminCreditBody {

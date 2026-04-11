@@ -6,6 +6,10 @@ import { formatMoney } from "@/lib/format-money";
 import {
   homepageOriginalPriceCents,
   isHomepageRecommended,
+  planBenefitNotes,
+  planBirthdayCreditCents,
+  planMemberDayBenefit,
+  planMonthlyCreditCents,
   pickHomepagePlans,
 } from "@/lib/homepage-plans";
 import type { GetSubscriptionPlansResponse } from "@/types/api";
@@ -156,6 +160,43 @@ export default function SubscribePage() {
                       ? `${typeof selectedPlan.metadata?.packs_per_month === "number" ? selectedPlan.metadata.packs_per_month : "未設定"}包/月`
                       : "點上方方案卡即可切換。"}
                   </p>
+                  {selectedPlan?.description ? (
+                    <p className="mt-3 text-sm leading-6 text-zinc-500">{selectedPlan.description}</p>
+                  ) : null}
+                  {selectedPlan ? (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                      <div className="rounded-2xl bg-white/70 px-4 py-3">
+                        <p className="text-xs font-semibold tracking-[0.14em] text-zinc-400">每月購物金</p>
+                        <p className="mt-1 text-lg font-bold text-zinc-900">
+                          {planMonthlyCreditCents(selectedPlan) != null
+                            ? formatMoney(planMonthlyCreditCents(selectedPlan)!, selectedPlan.currency, "zh-TW")
+                            : "—"}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl bg-white/70 px-4 py-3">
+                        <p className="text-xs font-semibold tracking-[0.14em] text-zinc-400">生日禮金</p>
+                        <p className="mt-1 text-lg font-bold text-zinc-900">
+                          {planBirthdayCreditCents(selectedPlan) != null
+                            ? formatMoney(planBirthdayCreditCents(selectedPlan)!, selectedPlan.currency, "zh-TW")
+                            : "—"}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl bg-white/70 px-4 py-3 sm:col-span-2">
+                        <p className="text-xs font-semibold tracking-[0.14em] text-zinc-400">會員日福利</p>
+                        <p className="mt-1 text-base font-semibold text-zinc-900">
+                          {planMemberDayBenefit(selectedPlan) ?? "—"}
+                        </p>
+                      </div>
+                      {planBenefitNotes(selectedPlan) ? (
+                        <div className="rounded-2xl bg-white/70 px-4 py-3 sm:col-span-2">
+                          <p className="text-xs font-semibold tracking-[0.14em] text-zinc-400">方案福利說明</p>
+                          <p className="mt-1 text-sm leading-6 text-zinc-600">
+                            {planBenefitNotes(selectedPlan)}
+                          </p>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </div>
 

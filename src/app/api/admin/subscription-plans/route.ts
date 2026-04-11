@@ -47,6 +47,10 @@ export async function POST(req: Request) {
       original_price_cents: body.original_price_cents,
       recommended: body.recommended,
       card_eyebrow: body.card_eyebrow,
+      monthly_credit_cents: body.monthly_credit_cents,
+      birthday_credit_cents: body.birthday_credit_cents,
+      member_day_benefit: body.member_day_benefit,
+      benefit_notes: body.benefit_notes,
     });
     return NextResponse.json({ plan }, { status: 201 });
   } catch (e) {

@@ -174,6 +174,7 @@ function PlanForm({
 }) {
   const [slug, setSlug] = useState(plan?.slug ?? "");
   const [name, setName] = useState(plan?.name ?? "");
+  const [description, setDescription] = useState(plan?.description ?? "");
   const [priceYuan, setPriceYuan] = useState(plan ? centsToYuanInputValue(plan.price_cents) : "");
   const [interval, setInterval] = useState<SubscriptionPlan["billing_interval"]>(
     plan?.billing_interval ?? "month",
@@ -196,6 +197,22 @@ function PlanForm({
   const [cardEyebrow, setCardEyebrow] = useState(
     plan && typeof plan.metadata?.card_eyebrow === "string" ? plan.metadata.card_eyebrow : "",
   );
+  const [monthlyCreditYuan, setMonthlyCreditYuan] = useState(
+    plan && typeof plan.metadata?.monthly_credit_cents === "number"
+      ? centsToYuanInputValue(plan.metadata.monthly_credit_cents as number)
+      : "",
+  );
+  const [birthdayCreditYuan, setBirthdayCreditYuan] = useState(
+    plan && typeof plan.metadata?.birthday_credit_cents === "number"
+      ? centsToYuanInputValue(plan.metadata.birthday_credit_cents as number)
+      : "",
+  );
+  const [memberDayBenefit, setMemberDayBenefit] = useState(
+    plan && typeof plan.metadata?.member_day_benefit === "string" ? plan.metadata.member_day_benefit : "",
+  );
+  const [benefitNotes, setBenefitNotes] = useState(
+    plan && typeof plan.metadata?.benefit_notes === "string" ? plan.metadata.benefit_notes : "",
+  );
   const [recommended, setRecommended] = useState(plan?.metadata?.recommended === true);
   const [active, setActive] = useState(plan?.active ?? true);
   const [busy, setBusy] = useState(false);
@@ -203,6 +220,7 @@ function PlanForm({
   useEffect(() => {
     setSlug(plan?.slug ?? "");
     setName(plan?.name ?? "");
+    setDescription(plan?.description ?? "");
     setPriceYuan(plan ? centsToYuanInputValue(plan.price_cents) : "");
     setInterval(plan?.billing_interval ?? "month");
     setPacks(
@@ -221,6 +239,22 @@ function PlanForm({
         : "",
     );
     setCardEyebrow(plan && typeof plan.metadata?.card_eyebrow === "string" ? plan.metadata.card_eyebrow : "");
+    setMonthlyCreditYuan(
+      plan && typeof plan.metadata?.monthly_credit_cents === "number"
+        ? centsToYuanInputValue(plan.metadata.monthly_credit_cents as number)
+        : "",
+    );
+    setBirthdayCreditYuan(
+      plan && typeof plan.metadata?.birthday_credit_cents === "number"
+        ? centsToYuanInputValue(plan.metadata.birthday_credit_cents as number)
+        : "",
+    );
+    setMemberDayBenefit(
+      plan && typeof plan.metadata?.member_day_benefit === "string" ? plan.metadata.member_day_benefit : "",
+    );
+    setBenefitNotes(
+      plan && typeof plan.metadata?.benefit_notes === "string" ? plan.metadata.benefit_notes : "",
+    );
     setRecommended(plan?.metadata?.recommended === true);
     setActive(plan?.active ?? true);
   }, [plan]);
@@ -247,6 +281,8 @@ function PlanForm({
       homepageSlot.trim() === "" ? null : Math.max(1, Math.floor(Number(homepageSlot) || 1));
     const originalPriceVal =
       originalPriceYuan.trim() === "" ? null : yuanToCents(originalPriceYuan);
+    const monthlyCreditVal = monthlyCreditYuan.trim() === "" ? null : yuanToCents(monthlyCreditYuan);
+    const birthdayCreditVal = birthdayCreditYuan.trim() === "" ? null : yuanToCents(birthdayCreditYuan);
     setBusy(true);
     onError(null);
     try {
@@ -257,6 +293,7 @@ function PlanForm({
           body: JSON.stringify({
             slug: s,
             name: n,
+            description: description.trim() || null,
             price_cents: priceCents,
             billing_interval: interval,
             packs_per_month: packsVal,
@@ -264,6 +301,10 @@ function PlanForm({
             original_price_cents: originalPriceVal,
             recommended,
             card_eyebrow: cardEyebrow.trim() || null,
+            monthly_credit_cents: monthlyCreditVal,
+            birthday_credit_cents: birthdayCreditVal,
+            member_day_benefit: memberDayBenefit.trim() || null,
+            benefit_notes: benefitNotes.trim() || null,
             active,
           }),
         });
@@ -282,6 +323,7 @@ function PlanForm({
         body: JSON.stringify({
           slug: s,
           name: n,
+          description: description.trim() || null,
           price_cents: priceCents,
           billing_interval: interval,
           packs_per_month: packsVal,
@@ -289,6 +331,10 @@ function PlanForm({
           original_price_cents: originalPriceVal,
           recommended,
           card_eyebrow: cardEyebrow.trim() || null,
+          monthly_credit_cents: monthlyCreditVal,
+          birthday_credit_cents: birthdayCreditVal,
+          member_day_benefit: memberDayBenefit.trim() || null,
+          benefit_notes: benefitNotes.trim() || null,
           active,
         }),
       });
@@ -318,6 +364,17 @@ function PlanForm({
       <label className="block text-xs font-medium text-zinc-600">
         方案顯示名稱
         <input value={name} onChange={(e) => setName(e.target.value)} disabled={busy} className={fieldClass} />
+      </label>
+      <label className="block text-xs font-medium text-zinc-600">
+        方案說明
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          disabled={busy}
+          rows={3}
+          className={fieldClass}
+          placeholder="例如：適合每日穩定補充、輕量入門族群"
+        />
       </label>
       <label className="block text-xs font-medium text-zinc-600">
         每期金額（新台幣／元）
@@ -388,6 +445,53 @@ function PlanForm({
           disabled={busy}
           className={`${fieldClass} font-mono`}
           placeholder="例如 1100"
+        />
+      </label>
+      <label className="block text-xs font-medium text-zinc-600">
+        每月購物金（元）
+        <input
+          type="number"
+          min={0}
+          step="0.01"
+          value={monthlyCreditYuan}
+          onChange={(e) => setMonthlyCreditYuan(e.target.value)}
+          disabled={busy}
+          className={`${fieldClass} font-mono`}
+          placeholder="例如 100"
+        />
+      </label>
+      <label className="block text-xs font-medium text-zinc-600">
+        生日禮金（元）
+        <input
+          type="number"
+          min={0}
+          step="0.01"
+          value={birthdayCreditYuan}
+          onChange={(e) => setBirthdayCreditYuan(e.target.value)}
+          disabled={busy}
+          className={`${fieldClass} font-mono`}
+          placeholder="例如 300"
+        />
+      </label>
+      <label className="block text-xs font-medium text-zinc-600">
+        會員日福利
+        <input
+          value={memberDayBenefit}
+          onChange={(e) => setMemberDayBenefit(e.target.value)}
+          disabled={busy}
+          className={fieldClass}
+          placeholder="例如：會員日全站 9 折"
+        />
+      </label>
+      <label className="block text-xs font-medium text-zinc-600">
+        其他福利備註
+        <textarea
+          value={benefitNotes}
+          onChange={(e) => setBenefitNotes(e.target.value)}
+          disabled={busy}
+          rows={3}
+          className={fieldClass}
+          placeholder="例如：限定口味優先購、加贈隨行包"
         />
       </label>
       <label className="flex items-center gap-2 text-sm text-zinc-700">

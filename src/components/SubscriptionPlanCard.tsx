@@ -2,9 +2,13 @@
 
 import { formatMoney } from "@/lib/format-money";
 import {
+  planBenefitNotes,
+  planBirthdayCreditCents,
   homepageCardEyebrow,
   homepageOriginalPriceCents,
   homepageSavingsLabel,
+  planMemberDayBenefit,
+  planMonthlyCreditCents,
 } from "@/lib/homepage-plans";
 import type { SubscriptionPlan } from "@/types/database";
 
@@ -12,7 +16,6 @@ export type SubscriptionPlanCardProps = {
   plan: SubscriptionPlan;
   selected: boolean;
   recommended?: boolean;
-  packsLabel: string;
   onSelect: () => void;
 };
 
@@ -26,6 +29,10 @@ export function SubscriptionPlanCard({
     typeof plan.metadata?.packs_per_month === "number" ? Math.floor(plan.metadata.packs_per_month) : null;
   const originalPrice = homepageOriginalPriceCents(plan);
   const savings = homepageSavingsLabel(plan);
+  const monthlyCredit = planMonthlyCreditCents(plan);
+  const birthdayCredit = planBirthdayCreditCents(plan);
+  const memberDayBenefit = planMemberDayBenefit(plan);
+  const benefitNotes = planBenefitNotes(plan);
 
   return (
     <button
@@ -60,6 +67,12 @@ export function SubscriptionPlanCard({
       <span className="mt-1 text-[0.95rem] font-black tracking-[-0.02em] text-[#6351dc] sm:text-[1rem]">
         ↓ 省 {savings ?? formatMoney(plan.price_cents, plan.currency, "zh-TW")}
       </span>
+      <div className="mt-4 space-y-1.5 border-t border-[#ece5da] pt-4 text-[0.8rem] font-medium text-zinc-500">
+        <p>每月購物金：{monthlyCredit != null ? formatMoney(monthlyCredit, plan.currency, "zh-TW") : "—"}</p>
+        <p>生日禮金：{birthdayCredit != null ? formatMoney(birthdayCredit, plan.currency, "zh-TW") : "—"}</p>
+        <p className="truncate">會員日：{memberDayBenefit ?? "—"}</p>
+        {benefitNotes ? <p className="line-clamp-2 text-zinc-400">{benefitNotes}</p> : null}
+      </div>
     </button>
   );
 }
