@@ -151,3 +151,7 @@ export interface PutProductBody {
   category_id?: string | null;
   is_active?: boolean;
 }
+
+export interface GetAdminPlansResponse {
+  plans: SubscriptionPlan[];
+}

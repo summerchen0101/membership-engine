@@ -17,7 +17,6 @@ import type {
   SubscriptionAddonWithProduct,
   SubscriptionCycle,
   SubscriptionDetail,
-  SubscriptionPlan,
   UserCredit,
 } from "@/types/database";
 
@@ -25,7 +24,7 @@ function monthsForInterval(interval: BillingInterval): number {
   return interval === "year" ? 12 : 1;
 }
 
-async function sbMaybeOpenCycleForSubscription(sub: Subscription, plan: SubscriptionPlan): Promise<void> {
+async function sbMaybeOpenCycleForSubscription(sub: Subscription): Promise<void> {
   const openAt = addDays(sub.next_billing_at, -sub.confirmation_lead_days);
   if (new Date(nowIso()) < new Date(openAt)) return;
 
@@ -96,7 +95,7 @@ export async function sbCreateSubscription(input: {
   if (se) throw new Error(se.message);
 
   const mapped = mapSubscriptionRow(sub as Record<string, unknown>);
-  await sbMaybeOpenCycleForSubscription(mapped, planRow);
+  await sbMaybeOpenCycleForSubscription(mapped);
   return mapped;
 }
 

@@ -13,6 +13,7 @@ import type {
 } from "@/types/admin";
 import {
   type BillingInterval,
+  type UserCreditAdjustment,
   type Order,
   type OrderLineSnapshot,
   type Product,
@@ -31,7 +32,7 @@ import {
 type InternalAddon = SubscriptionAddon & { updated_at: string };
 
 /** Bump when adding/changing public `MockStore` methods so HMR does not keep a stale instance. */
-const MOCK_STORE_SINGLETON_VERSION = 5;
+const MOCK_STORE_SINGLETON_VERSION = 6;
 
 type MockStoreGlobal = {
   __membershipMockStore?: MockStore;
@@ -56,6 +57,7 @@ export class MockStore {
   addons = new Map<string, InternalAddon>();
   orders = new Map<string, Order>();
   credits = new Map<string, UserCredit>();
+  creditAdjustments = new Map<string, UserCreditAdjustment>();
 
   private seeded = false;
 
@@ -271,7 +273,8 @@ export class MockStore {
 
   /** Strip joined `category` for persistence. */
   private stripCategory(p: Product): Product {
-    const { category: _c, ...rest } = p;
+    const { category, ...rest } = p;
+    void category;
     return rest;
   }
 
@@ -475,6 +478,102 @@ export class MockStore {
           typeof b.metadata?.packs_per_month === "number" ? b.metadata.packs_per_month : 0;
         return pa - pb;
       });
+  }
+
+  listAdminPlans(): SubscriptionPlan[] {
+    this.seed();
+    return [...this.plans.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  createSubscriptionPlan(input: {
+    slug: string;
+    name: string;
+    description?: string | null;
+    price_cents: number;
+    currency?: string;
+    billing_interval?: BillingInterval;
+    trial_days?: number;
+    active?: boolean;
+    packs_per_month?: number | null;
+  }): SubscriptionPlan {
+    this.seed();
+    const slug = input.slug.trim();
+    if (!slug) throw new Error("PLAN_SLUG_REQUIRED");
+    if ([...this.plans.values()].some((plan) => plan.slug === slug)) throw new Error("PLAN_SLUG_EXISTS");
+
+    const t = nowIso();
+    const row: SubscriptionPlan = {
+      id: crypto.randomUUID(),
+      slug,
+      name: input.name.trim(),
+      description: input.description?.trim() || null,
+      price_cents: Math.max(0, Math.floor(input.price_cents)),
+      currency: input.currency?.trim() || "TWD",
+      billing_interval: input.billing_interval ?? "month",
+      trial_days: Math.max(0, Math.floor(input.trial_days ?? 0)),
+      metadata:
+        input.packs_per_month != null
+          ? { packs_per_month: Math.max(0, Math.floor(input.packs_per_month)) }
+          : {},
+      active: input.active !== false,
+      created_at: t,
+      updated_at: t,
+    };
+    this.plans.set(row.id, row);
+    return row;
+  }
+
+  updateSubscriptionPlan(
+    id: string,
+    patch: {
+      slug?: string;
+      name?: string;
+      description?: string | null;
+      price_cents?: number;
+      currency?: string;
+      billing_interval?: BillingInterval;
+      trial_days?: number;
+      active?: boolean;
+      packs_per_month?: number | null;
+    },
+  ): SubscriptionPlan | null {
+    this.seed();
+    const row = this.plans.get(id);
+    if (!row) return null;
+
+    const slug = patch.slug !== undefined ? patch.slug.trim() : row.slug;
+    if (!slug) throw new Error("PLAN_SLUG_REQUIRED");
+    if ([...this.plans.values()].some((plan) => plan.id !== id && plan.slug === slug)) {
+      throw new Error("PLAN_SLUG_EXISTS");
+    }
+
+    const metadata = { ...row.metadata };
+    if (patch.packs_per_month !== undefined) {
+      if (patch.packs_per_month == null) {
+        delete metadata.packs_per_month;
+      } else {
+        metadata.packs_per_month = Math.max(0, Math.floor(patch.packs_per_month));
+      }
+    }
+
+    const next: SubscriptionPlan = {
+      ...row,
+      slug,
+      name: patch.name !== undefined ? patch.name.trim() : row.name,
+      description:
+        patch.description !== undefined ? patch.description?.trim() || null : row.description,
+      price_cents:
+        patch.price_cents !== undefined ? Math.max(0, Math.floor(patch.price_cents)) : row.price_cents,
+      currency: patch.currency !== undefined ? patch.currency.trim() || "TWD" : row.currency,
+      billing_interval: patch.billing_interval ?? row.billing_interval,
+      trial_days:
+        patch.trial_days !== undefined ? Math.max(0, Math.floor(patch.trial_days)) : row.trial_days,
+      metadata,
+      active: patch.active !== undefined ? patch.active : row.active,
+      updated_at: nowIso(),
+    };
+    this.plans.set(id, next);
+    return next;
   }
 
   upsertUserFromCheckoutProfile(input: {
@@ -1034,6 +1133,69 @@ export class MockStore {
     return this.sortProductsForCatalog(rows).map((p) => this.withProductCategory(p));
   }
 
+  listAdminCredits() {
+    this.seed();
+    return [...this.users.values()]
+      .map((user) => {
+        const credit = this.credits.get(user.id);
+        return {
+          user_id: user.id,
+          user_display: user.display_name ?? user.email ?? user.id.slice(0, 8),
+          user_email: user.email,
+          balance_cents: credit?.balance_cents ?? 0,
+          updated_at: credit?.updated_at ?? user.updated_at,
+        };
+      })
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  }
+
+  adjustUserCredit(input: { user_id: string; delta_cents: number; reason?: string | null }) {
+    this.seed();
+    const user = this.users.get(input.user_id);
+    if (!user) throw new Error("USER_NOT_FOUND");
+
+    const delta = Math.trunc(input.delta_cents);
+    if (!Number.isFinite(delta) || delta === 0) throw new Error("INVALID_CREDIT_DELTA");
+
+    const t = nowIso();
+    const current = this.credits.get(user.id) ?? { user_id: user.id, balance_cents: 0, updated_at: t };
+    const nextBalance = current.balance_cents + delta;
+    if (nextBalance < 0) throw new Error("CREDIT_BALANCE_NEGATIVE");
+
+    const nextCredit: UserCredit = {
+      ...current,
+      balance_cents: nextBalance,
+      updated_at: t,
+    };
+    this.credits.set(user.id, nextCredit);
+
+    const adjustment: UserCreditAdjustment = {
+      id: crypto.randomUUID(),
+      user_id: user.id,
+      delta_cents: delta,
+      reason: input.reason?.trim() || null,
+      created_at: t,
+    };
+    this.creditAdjustments.set(adjustment.id, adjustment);
+
+    return { credit: nextCredit, adjustment };
+  }
+
+  listRecentCreditAdjustments(limit = 20) {
+    this.seed();
+    return [...this.creditAdjustments.values()]
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .slice(0, limit)
+      .map((row) => {
+        const user = this.users.get(row.user_id);
+        return {
+          ...row,
+          user_display: user?.display_name ?? user?.email ?? row.user_id.slice(0, 8),
+          user_email: user?.email ?? null,
+        };
+      });
+  }
+
   updateAdminProduct(
     id: string,
     patch: {
@@ -1085,7 +1247,9 @@ export function getMockStore(): MockStore {
     !g.__membershipMockStore ||
     g.__membershipMockStoreVersion !== MOCK_STORE_SINGLETON_VERSION ||
     typeof g.__membershipMockStore.listActiveSubscriptionPlansOrdered !== "function" ||
+    typeof g.__membershipMockStore.listAdminPlans !== "function" ||
     typeof g.__membershipMockStore.listAdminSubscriptions !== "function" ||
+    typeof g.__membershipMockStore.listAdminCredits !== "function" ||
     typeof g.__membershipMockStore.ensureCycleForNextBilling !== "function" ||
     typeof g.__membershipMockStore.listCategoriesForAdmin !== "function";
   if (stale) {

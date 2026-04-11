@@ -182,6 +182,14 @@ export interface UserCredit {
   updated_at: string;
 }
 
+export interface UserCreditAdjustment {
+  id: string;
+  user_id: string;
+  delta_cents: number;
+  reason: string | null;
+  created_at: string;
+}
+
 /** Composite views for API responses */
 export interface SubscriptionAddonWithProduct extends SubscriptionAddon {
   product: Product;

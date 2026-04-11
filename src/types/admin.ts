@@ -1,4 +1,10 @@
-import type { Order, OrderLineSnapshot, Subscription, User } from "./database";
+import type {
+  BillingInterval,
+  Order,
+  OrderLineSnapshot,
+  Subscription,
+  User,
+} from "./database";
 
 export interface AdminSubscriptionRow {
   id: string;
@@ -29,6 +35,64 @@ export interface AdminOrderDetail extends AdminOrderRow {
 }
 
 export type AdminShipmentRow = AdminOrderRow;
+
+export interface AdminPlanRow {
+  id: string;
+  slug: string;
+  name: string;
+  price_cents: number;
+  currency: string;
+  billing_interval: BillingInterval;
+  active: boolean;
+}
+
+export interface AdminCreditRow {
+  user_id: string;
+  user_display: string;
+  user_email: string | null;
+  balance_cents: number;
+  updated_at: string;
+}
+
+export interface AdminCreditAdjustmentRow {
+  id: string;
+  user_id: string;
+  user_display: string;
+  user_email: string | null;
+  delta_cents: number;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface CreateAdminPlanBody {
+  slug: string;
+  name: string;
+  description?: string | null;
+  price_cents: number;
+  currency?: string;
+  billing_interval?: BillingInterval;
+  trial_days?: number;
+  active?: boolean;
+  packs_per_month?: number | null;
+}
+
+export interface PatchAdminPlanBody {
+  slug?: string;
+  name?: string;
+  description?: string | null;
+  price_cents?: number;
+  currency?: string;
+  billing_interval?: BillingInterval;
+  trial_days?: number;
+  active?: boolean;
+  packs_per_month?: number | null;
+}
+
+export interface AdjustAdminCreditBody {
+  user_id: string;
+  delta_cents: number;
+  reason?: string | null;
+}
 
 export interface PatchAdminProductBody {
   is_addon_allowed?: boolean;

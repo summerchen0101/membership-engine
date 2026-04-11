@@ -1,7 +1,11 @@
 import { isMockDb } from "@/lib/env";
 import { getMockStore } from "@/lib/mock-store";
 import {
+  sbAdminAdjustUserCredit,
+  sbAdminListCredits,
+  sbAdminListRecentCreditAdjustments,
   sbAdminGetOrder,
+  sbAdminListPlans,
   sbAdminListOrders,
   sbAdminListPendingShipments,
   sbAdminListProducts,
@@ -10,12 +14,15 @@ import {
   sbAdminUpdateProduct,
 } from "@/lib/supabase/sb-admin";
 import type {
+  AdminCreditAdjustmentRow,
+  AdminCreditRow,
   AdminOrderDetail,
   AdminOrderRow,
+  AdminPlanRow,
   AdminShipmentRow,
   AdminSubscriptionRow,
 } from "@/types/admin";
-import type { Order, Product } from "@/types/database";
+import type { Order, Product, UserCredit, UserCreditAdjustment } from "@/types/database";
 
 export async function adminListSubscriptions(): Promise<AdminSubscriptionRow[]> {
   if (isMockDb()) return getMockStore().listAdminSubscriptions();
@@ -35,6 +42,40 @@ export async function adminGetOrder(id: string): Promise<AdminOrderDetail | null
 export async function adminListProducts(): Promise<Product[]> {
   if (isMockDb()) return getMockStore().listAdminProducts();
   return sbAdminListProducts();
+}
+
+export async function adminListPlans(): Promise<AdminPlanRow[]> {
+  if (isMockDb()) {
+    return getMockStore().listAdminPlans().map((plan) => ({
+      id: plan.id,
+      slug: plan.slug,
+      name: plan.name,
+      price_cents: plan.price_cents,
+      currency: plan.currency,
+      billing_interval: plan.billing_interval,
+      active: plan.active,
+    }));
+  }
+  return sbAdminListPlans();
+}
+
+export async function adminListCredits(): Promise<AdminCreditRow[]> {
+  if (isMockDb()) return getMockStore().listAdminCredits();
+  return sbAdminListCredits();
+}
+
+export async function adminListRecentCreditAdjustments(): Promise<AdminCreditAdjustmentRow[]> {
+  if (isMockDb()) return getMockStore().listRecentCreditAdjustments();
+  return sbAdminListRecentCreditAdjustments();
+}
+
+export async function adminAdjustUserCredit(input: {
+  user_id: string;
+  delta_cents: number;
+  reason?: string | null;
+}): Promise<{ credit: UserCredit; adjustment: UserCreditAdjustment }> {
+  if (isMockDb()) return getMockStore().adjustUserCredit(input);
+  return sbAdminAdjustUserCredit(input);
 }
 
 export async function adminUpdateProduct(
