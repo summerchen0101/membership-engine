@@ -8,16 +8,11 @@ import {
   sumLineTotals,
 } from "@/lib/billing/billing-calculations";
 import { isSubscriptionBillingDue } from "@/lib/billing/billing-utils";
-import { MockBillingRepository } from "@/lib/billing/mock-billing.repository";
 import { SupabaseBillingRepository } from "@/lib/billing/supabase-billing.repository";
-import { isMockDb } from "@/lib/env";
 import type { BillingJobReport, SubscriptionBillingResult } from "@/types/billing-job";
 import type { Product, SubscriptionCycle } from "@/types/database";
 
 export function getBillingRepository(): BillingRepository {
-  if (isMockDb()) {
-    return new MockBillingRepository();
-  }
   return new SupabaseBillingRepository();
 }
 

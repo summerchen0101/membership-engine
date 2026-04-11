@@ -1,7 +1,6 @@
 "use client";
 
 import { billingIntervalLabel } from "@/lib/admin-ui-labels";
-import { DEMO_SUBSCRIPTION_ID } from "@/lib/demo";
 import { formatMoney } from "@/lib/format-money";
 import { centsToYuanInputValue, yuanToCents } from "@/lib/twd-money";
 import { addonUnitPriceCents } from "@/lib/product-pricing";
@@ -27,8 +26,7 @@ type ConfirmedSummary = {
 
 export function SubscriptionConfirmClient() {
   const search = useSearchParams();
-  const subscriptionId =
-    search.get("subscription_id") ?? search.get("subscriptionId") ?? DEMO_SUBSCRIPTION_ID;
+  const subscriptionId = search.get("subscription_id") ?? search.get("subscriptionId") ?? "";
 
   const [data, setData] = useState<GetSubscriptionConfirmResponse | null>(null);
   const [addonQty, setAddonQty] = useState<Record<string, number>>({});
@@ -201,7 +199,7 @@ export function SubscriptionConfirmClient() {
   if (!data) {
     return (
       <div className="relative mx-auto max-w-[1040px] rounded-[28px] border border-red-200 bg-red-50 p-8 text-red-800 shadow-[0_18px_50px_rgba(36,26,77,0.08)]">
-        {error ?? "找不到訂閱"}
+        {subscriptionId ? error ?? "找不到訂閱" : "缺少 subscriptionId，請從訂購流程進入此頁。"}
       </div>
     );
   }

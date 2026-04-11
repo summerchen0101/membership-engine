@@ -1,5 +1,3 @@
-import { isMockDb } from "@/lib/env";
-import { getMockStore } from "@/lib/mock-store";
 import {
   sbCreateSubscriptionPlan,
   sbListAdminSubscriptionPlans,
@@ -10,12 +8,10 @@ import type { BillingInterval } from "@/types/database";
 import type { SubscriptionPlan } from "@/types/database";
 
 export async function listPublicSubscriptionPlans(): Promise<SubscriptionPlan[]> {
-  if (isMockDb()) return getMockStore().listActiveSubscriptionPlansOrdered();
   return sbListPublicSubscriptionPlans();
 }
 
 export async function listAdminSubscriptionPlans(): Promise<SubscriptionPlan[]> {
-  if (isMockDb()) return getMockStore().listAdminPlans();
   return sbListAdminSubscriptionPlans();
 }
 
@@ -38,7 +34,6 @@ export async function createSubscriptionPlan(input: {
   member_day_benefit?: string | null;
   benefit_notes?: string | null;
 }): Promise<SubscriptionPlan> {
-  if (isMockDb()) return getMockStore().createSubscriptionPlan(input);
   return sbCreateSubscriptionPlan(input);
 }
 
@@ -64,6 +59,5 @@ export async function updateSubscriptionPlan(
     benefit_notes?: string | null;
   },
 ): Promise<SubscriptionPlan | null> {
-  if (isMockDb()) return getMockStore().updateSubscriptionPlan(id, patch);
   return sbUpdateSubscriptionPlan(id, patch);
 }

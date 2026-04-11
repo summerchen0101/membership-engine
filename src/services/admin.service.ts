@@ -1,9 +1,10 @@
-import { isMockDb } from "@/lib/env";
-import { getMockStore } from "@/lib/mock-store";
 import {
   sbAdminAdjustUserCredit,
+  sbAdminListMembers,
   sbAdminListCredits,
   sbAdminListRecentCreditAdjustments,
+  sbAdminUpdateMember,
+  sbAdminUpdateSubscription,
   sbAdminGetOrder,
   sbAdminListPlans,
   sbAdminListOrders,
@@ -14,6 +15,7 @@ import {
   sbAdminUpdateProduct,
 } from "@/lib/supabase/sb-admin";
 import type {
+  AdminMemberRow,
   AdminCreditAdjustmentRow,
   AdminCreditRow,
   AdminOrderDetail,
@@ -25,47 +27,48 @@ import type {
 import type { Order, Product, UserCredit, UserCreditAdjustment } from "@/types/database";
 
 export async function adminListSubscriptions(): Promise<AdminSubscriptionRow[]> {
-  if (isMockDb()) return getMockStore().listAdminSubscriptions();
   return sbAdminListSubscriptions();
 }
 
+export async function adminUpdateSubscription(
+  id: string,
+  patch: { plan_id?: string; status?: "active" | "paused" | "cancelled"; next_billing_at?: string },
+): Promise<boolean> {
+  return sbAdminUpdateSubscription(id, patch);
+}
+
+export async function adminListMembers(): Promise<AdminMemberRow[]> {
+  return sbAdminListMembers();
+}
+
+export async function adminUpdateMember(
+  id: string,
+  patch: { display_name?: string | null; email?: string | null; phone?: string | null; address?: string | null },
+): Promise<boolean> {
+  return sbAdminUpdateMember(id, patch);
+}
+
 export async function adminListOrders(): Promise<AdminOrderRow[]> {
-  if (isMockDb()) return getMockStore().listAdminOrders();
   return sbAdminListOrders();
 }
 
 export async function adminGetOrder(id: string): Promise<AdminOrderDetail | null> {
-  if (isMockDb()) return getMockStore().getAdminOrderDetail(id);
   return sbAdminGetOrder(id);
 }
 
 export async function adminListProducts(): Promise<Product[]> {
-  if (isMockDb()) return getMockStore().listAdminProducts();
   return sbAdminListProducts();
 }
 
 export async function adminListPlans(): Promise<AdminPlanRow[]> {
-  if (isMockDb()) {
-    return getMockStore().listAdminPlans().map((plan) => ({
-      id: plan.id,
-      slug: plan.slug,
-      name: plan.name,
-      price_cents: plan.price_cents,
-      currency: plan.currency,
-      billing_interval: plan.billing_interval,
-      active: plan.active,
-    }));
-  }
   return sbAdminListPlans();
 }
 
 export async function adminListCredits(): Promise<AdminCreditRow[]> {
-  if (isMockDb()) return getMockStore().listAdminCredits();
   return sbAdminListCredits();
 }
 
 export async function adminListRecentCreditAdjustments(): Promise<AdminCreditAdjustmentRow[]> {
-  if (isMockDb()) return getMockStore().listRecentCreditAdjustments();
   return sbAdminListRecentCreditAdjustments();
 }
 
@@ -74,7 +77,6 @@ export async function adminAdjustUserCredit(input: {
   delta_cents: number;
   reason?: string | null;
 }): Promise<{ credit: UserCredit; adjustment: UserCreditAdjustment }> {
-  if (isMockDb()) return getMockStore().adjustUserCredit(input);
   return sbAdminAdjustUserCredit(input);
 }
 
@@ -88,16 +90,13 @@ export async function adminUpdateProduct(
     active?: boolean;
   },
 ): Promise<Product | null> {
-  if (isMockDb()) return getMockStore().updateAdminProduct(id, patch);
   return sbAdminUpdateProduct(id, patch);
 }
 
 export async function adminListPendingShipments(): Promise<AdminShipmentRow[]> {
-  if (isMockDb()) return getMockStore().listAdminPendingShipments();
   return sbAdminListPendingShipments();
 }
 
 export async function adminMarkShipped(orderId: string, trackingNumber: string): Promise<Order | null> {
-  if (isMockDb()) return getMockStore().markAdminOrderShipped(orderId, trackingNumber);
   return sbAdminMarkShipped(orderId, trackingNumber);
 }

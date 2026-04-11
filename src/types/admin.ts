@@ -8,11 +8,28 @@ import type {
 
 export interface AdminSubscriptionRow {
   id: string;
+  user_id: string;
   user_name: string;
   user_email: string | null;
   plan_name: string;
+  plan_id: string;
   status: Subscription["status"];
+  started_at: string;
+  current_billing_at: string;
   next_billing_at: string;
+  addon_summary: string;
+}
+
+export interface AdminMemberRow {
+  id: string;
+  display_name: string;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  credit_balance_cents: number;
+  subscription_count: number;
+  active_subscription_count: number;
+  last_subscription_at: string | null;
 }
 
 export interface AdminOrderRow {
@@ -108,6 +125,19 @@ export interface AdjustAdminCreditBody {
   user_id: string;
   delta_cents: number;
   reason?: string | null;
+}
+
+export interface PatchAdminMemberBody {
+  display_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  address?: string | null;
+}
+
+export interface PatchAdminSubscriptionBody {
+  plan_id?: string;
+  status?: Subscription["status"];
+  next_billing_at?: string;
 }
 
 export interface PatchAdminProductBody {

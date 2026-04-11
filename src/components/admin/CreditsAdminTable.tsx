@@ -3,6 +3,11 @@
 import { AdminListToolbar } from "@/components/admin/AdminListToolbar";
 import { AdminModal } from "@/components/admin/AdminModal";
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
+import {
+  ADMIN_CREDIT_REASON_OPTIONS,
+  formatAdminCreditReason,
+  type AdminCreditReasonCode,
+} from "@/lib/admin-credit-reasons";
 import { formatMoney } from "@/lib/format-money";
 import { yuanToCents } from "@/lib/twd-money";
 import type { AdminCreditAdjustmentRow, AdminCreditRow } from "@/types/admin";
@@ -17,7 +22,10 @@ type Props = {
 const fieldClass =
   "mt-1 w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900";
 
-export function CreditsAdminTable({ initialCredits, initialAdjustments }: Props) {
+export function CreditsAdminTable({
+  initialCredits,
+  initialAdjustments,
+}: Props) {
   const router = useRouter();
   const [credits, setCredits] = useState(initialCredits);
   const [adjustments, setAdjustments] = useState(initialAdjustments);
@@ -43,7 +51,9 @@ export function CreditsAdminTable({ initialCredits, initialAdjustments }: Props)
     );
   }, [credits, search]);
 
-  const adjustTarget = adjustUserId ? credits.find((r) => r.user_id === adjustUserId) ?? null : null;
+  const adjustTarget = adjustUserId
+    ? (credits.find((r) => r.user_id === adjustUserId) ?? null)
+    : null;
 
   return (
     <div className="space-y-6">
@@ -77,10 +87,14 @@ export function CreditsAdminTable({ initialCredits, initialAdjustments }: Props)
                 <AdminTd>
                   <span className="font-medium">{row.user_display}</span>
                   <br />
-                  <span className="text-xs text-zinc-500">{row.user_email ?? "—"}</span>
+                  <span className="text-xs text-zinc-500">
+                    {row.user_email ?? "—"}
+                  </span>
                 </AdminTd>
                 <AdminTd>{formatMoney(row.balance_cents, "TWD")}</AdminTd>
-                <AdminTd className="font-mono text-xs text-zinc-600">{row.updated_at}</AdminTd>
+                <AdminTd className="font-mono text-xs text-zinc-600">
+                  {row.updated_at}
+                </AdminTd>
                 <AdminTd>
                   <button
                     type="button"
@@ -88,8 +102,7 @@ export function CreditsAdminTable({ initialCredits, initialAdjustments }: Props)
                       setMessage(null);
                       setAdjustUserId(row.user_id);
                     }}
-                    className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50"
-                  >
+                    className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50">
                     調整餘額
                   </button>
                 </AdminTd>
@@ -116,14 +129,21 @@ export function CreditsAdminTable({ initialCredits, initialAdjustments }: Props)
                 <AdminTd>
                   <span className="font-medium">{row.user_display}</span>
                   <br />
-                  <span className="text-xs text-zinc-500">{row.user_email ?? "—"}</span>
+                  <span className="text-xs text-zinc-500">
+                    {row.user_email ?? "—"}
+                  </span>
                 </AdminTd>
-                <AdminTd className={row.delta_cents >= 0 ? "text-emerald-700" : "text-red-700"}>
+                <AdminTd
+                  className={
+                    row.delta_cents >= 0 ? "text-emerald-700" : "text-red-700"
+                  }>
                   {row.delta_cents >= 0 ? "+" : ""}
                   {formatMoney(row.delta_cents, "TWD")}
                 </AdminTd>
-                <AdminTd>{row.reason ?? "—"}</AdminTd>
-                <AdminTd className="font-mono text-xs">{row.created_at}</AdminTd>
+                <AdminTd>{formatAdminCreditReason(row.reason)}</AdminTd>
+                <AdminTd className="font-mono text-xs">
+                  {row.created_at}
+                </AdminTd>
               </tr>
             ))}
           </tbody>
@@ -132,9 +152,12 @@ export function CreditsAdminTable({ initialCredits, initialAdjustments }: Props)
 
       <AdminModal
         open={adjustTarget != null}
-        title={adjustTarget ? `調整購物金 · ${adjustTarget.user_display}` : "調整購物金"}
-        onClose={() => setAdjustUserId(null)}
-      >
+        title={
+          adjustTarget
+            ? `調整購物金 · ${adjustTarget.user_display}`
+            : "調整購物金"
+        }
+        onClose={() => setAdjustUserId(null)}>
         {adjustTarget ? (
           <CreditAdjustForm
             row={adjustTarget}
@@ -144,17 +167,25 @@ export function CreditsAdminTable({ initialCredits, initialAdjustments }: Props)
                 setCredits((prev) =>
                   prev.map((r) =>
                     r.user_id === credit.user_id
-                      ? { ...r, balance_cents: credit.balance_cents, updated_at: credit.updated_at }
+                      ? {
+                          ...r,
+                          balance_cents: credit.balance_cents,
+                          updated_at: credit.updated_at,
+                        }
                       : r,
                   ),
                 );
               }
               if (adjustment) {
                 setAdjustments((prev) =>
-                  [{ ...adjustment, user_display: adjustTarget.user_display, user_email: adjustTarget.user_email }, ...prev].slice(
-                    0,
-                    20,
-                  ),
+                  [
+                    {
+                      ...adjustment,
+                      user_display: adjustTarget.user_display,
+                      user_email: adjustTarget.user_email,
+                    },
+                    ...prev,
+                  ].slice(0, 20),
                 );
               }
               setMessage("已調整");
@@ -178,13 +209,18 @@ function CreditAdjustForm({
   row: AdminCreditRow;
   onCancel: () => void;
   onDone: (
-    credit: { user_id: string; balance_cents: number; updated_at: string } | null,
+    credit: {
+      user_id: string;
+      balance_cents: number;
+      updated_at: string;
+    } | null,
     adjustment: AdminCreditAdjustmentRow | null,
   ) => void;
   onError: (msg: string | null) => void;
 }) {
   const [delta, setDelta] = useState("");
-  const [reason, setReason] = useState("");
+  const [reasonCode, setReasonCode] = useState<AdminCreditReasonCode>("other");
+  const [reasonNote, setReasonNote] = useState("");
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
@@ -199,16 +235,19 @@ function CreditAdjustForm({
         body: JSON.stringify({
           user_id: row.user_id,
           delta_cents: yuanToCents(yuan),
-          reason: reason.trim(),
+          reason: `${reasonCode}:${reasonNote.trim() || "—"}`,
         }),
       });
       const data = (await res.json()) as {
         credit?: { user_id: string; balance_cents: number; updated_at: string };
         adjustment?: AdminCreditAdjustmentRow;
         error?: string;
+        message?: string;
+        detail?: string;
       };
       if (!res.ok) {
-        onError(data.error ?? "調整失敗");
+        const hint = [data.message, data.detail].filter(Boolean).join(" ");
+        onError(hint || data.error || "調整失敗");
         return;
       }
       onDone(data.credit ?? null, data.adjustment ?? null);
@@ -220,7 +259,10 @@ function CreditAdjustForm({
   return (
     <div className="space-y-4">
       <p className="text-sm text-zinc-600">
-        目前餘額：<span className="font-semibold text-zinc-900">{formatMoney(row.balance_cents, "TWD")}</span>
+        目前餘額：
+        <span className="font-semibold text-zinc-900">
+          {formatMoney(row.balance_cents, "TWD")}
+        </span>
       </p>
       <label className="block text-xs font-medium text-zinc-600">
         調整金額（新台幣／元；正數為增加，負數為減少）
@@ -234,10 +276,26 @@ function CreditAdjustForm({
         />
       </label>
       <label className="block text-xs font-medium text-zinc-600">
-        備註原因
+        發送類型
+        <select
+          value={reasonCode}
+          onChange={(e) =>
+            setReasonCode(e.target.value as AdminCreditReasonCode)
+          }
+          disabled={busy}
+          className={fieldClass}>
+          {ADMIN_CREDIT_REASON_OPTIONS.map((option) => (
+            <option key={option.code} value={option.code}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="block text-xs font-medium text-zinc-600">
+        備註
         <input
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
+          value={reasonNote}
+          onChange={(e) => setReasonNote(e.target.value)}
           disabled={busy}
           className={fieldClass}
           placeholder="例如：活動贈點、客服補發"
@@ -247,16 +305,16 @@ function CreditAdjustForm({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
-        >
+          className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50">
           取消
         </button>
         <button
           type="button"
-          disabled={busy || Number.parseFloat(delta.replace(/,/g, "") || "0") === 0}
+          disabled={
+            busy || Number.parseFloat(delta.replace(/,/g, "") || "0") === 0
+          }
           onClick={() => void submit()}
-          className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
-        >
+          className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50">
           {busy ? "處理中…" : "確認調整"}
         </button>
       </div>
