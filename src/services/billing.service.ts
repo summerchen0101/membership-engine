@@ -188,6 +188,7 @@ export async function processSubscriptionForBilling(
 
     return result(subscriptionId, "billed", {
       order_id: order.id,
+      order_total_cents: total,
       cycle_id: cycle.id,
     });
   } catch (e) {

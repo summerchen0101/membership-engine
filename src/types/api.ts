@@ -67,6 +67,8 @@ export interface PostConfirmBody {
 export interface PostConfirmResponse {
   cycle_id: string;
   status: "confirmed";
+  order_id?: string;
+  payment_required?: boolean;
 }
 
 /** Confirm + replace addon lines + commit per-line credits (cents). */

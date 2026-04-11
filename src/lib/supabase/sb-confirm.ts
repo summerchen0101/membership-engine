@@ -47,7 +47,7 @@ export async function sbGetSubscriptionConfirmPayload(
 
 export async function sbSubmitSubscriptionConfirm(
   body: PostSubscriptionConfirmBody,
-): Promise<{ cycle_id: string; status: "confirmed" }> {
+): Promise<{ cycle_id: string; status: "confirmed"; order_id?: string; payment_required?: boolean }> {
   const supabase = createServiceRoleClient();
 
   const { data: sub, error: sErr } = await supabase
@@ -175,5 +175,11 @@ export async function sbSubmitSubscriptionConfirm(
     throw new Error(firstOrderResult.message ?? `FIRST_ORDER_BILLING_${firstOrderResult.outcome}`);
   }
 
-  return { cycle_id: body.cycle_id, status: "confirmed" };
+  return {
+    cycle_id: body.cycle_id,
+    status: "confirmed",
+    order_id: firstOrderResult?.order_id,
+    payment_required:
+      typeof firstOrderResult?.order_total_cents === "number" ? firstOrderResult.order_total_cents > 0 : undefined,
+  };
 }

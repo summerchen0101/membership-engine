@@ -12,6 +12,7 @@ export interface SubscriptionBillingResult {
   subscription_id: string;
   outcome: SubscriptionBillingOutcome;
   order_id?: string;
+  order_total_cents?: number;
   cycle_id?: string;
   message?: string;
 }

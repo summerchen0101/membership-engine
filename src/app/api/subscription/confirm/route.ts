@@ -131,7 +131,13 @@ export async function POST(req: Request) {
     if (firstOrderResult && firstOrderResult.outcome !== "billed" && firstOrderResult.outcome !== "skipped_duplicate_order") {
       return NextResponse.json({ error: firstOrderResult.message ?? `FIRST_ORDER_BILLING_${firstOrderResult.outcome}` }, { status: 500 });
     }
-    const res: PostConfirmResponse = { cycle_id: cycle.id, status: "confirmed" };
+    const res: PostConfirmResponse = {
+      cycle_id: cycle.id,
+      status: "confirmed",
+      order_id: firstOrderResult?.order_id,
+      payment_required:
+        typeof firstOrderResult?.order_total_cents === "number" ? firstOrderResult.order_total_cents > 0 : undefined,
+    };
     return NextResponse.json(res);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "UNKNOWN";

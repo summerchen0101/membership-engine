@@ -22,6 +22,8 @@ type ConfirmedSummary = {
   addons: { name: string; quantity: number; subtotal: number }[];
   creditAppliedCents: number;
   totalCents: number;
+  orderId?: string;
+  paymentRequired?: boolean;
 };
 
 export function SubscriptionConfirmClient() {
@@ -168,6 +170,7 @@ export function SubscriptionConfirmClient() {
         }),
       });
       if (!res.ok) throw new Error(await res.text());
+      const result = (await res.json()) as { order_id?: string; payment_required?: boolean };
       setConfirmedSummary({
         planName: data.plan.name,
         planPriceCents: planSubtotal,
@@ -179,6 +182,8 @@ export function SubscriptionConfirmClient() {
         })),
         creditAppliedCents: totalCreditRequested,
         totalCents: orderTotal,
+        orderId: result.order_id,
+        paymentRequired: result.payment_required,
       });
       setMessage("已送出本期訂單確認");
     } catch (e) {
@@ -265,6 +270,14 @@ export function SubscriptionConfirmClient() {
         </section>
 
         <div className="flex flex-col gap-3 sm:flex-row">
+          {confirmedSummary.paymentRequired && confirmedSummary.orderId ? (
+            <a
+              href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(confirmedSummary.orderId)}`}
+              className="inline-flex h-13 flex-1 items-center justify-center rounded-full bg-[#2f9e69] px-6 text-sm font-bold text-white shadow-[0_18px_40px_rgba(47,158,105,0.24)] transition hover:bg-[#27885a]"
+            >
+              前往綠界付款
+            </a>
+          ) : null}
           <Link
             href="/"
             className="inline-flex h-13 flex-1 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-6 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50"

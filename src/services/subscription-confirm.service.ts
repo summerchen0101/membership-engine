@@ -17,6 +17,6 @@ export async function getSubscriptionConfirmPayload(
 
 export async function submitSubscriptionConfirm(
   body: PostSubscriptionConfirmBody,
-): Promise<{ cycle_id: string; status: "confirmed" }> {
+): Promise<{ cycle_id: string; status: "confirmed"; order_id?: string; payment_required?: boolean }> {
   return sbSubmitSubscriptionConfirm(body);
 }
