@@ -207,8 +207,26 @@ export async function billSubscriptionImmediatelyIfFirstOrder(
   subscriptionId: string,
   repo: BillingRepository = getBillingRepository(),
 ): Promise<SubscriptionBillingResult | null> {
-  if (await repo.subscriptionHasAnyOrder(subscriptionId)) return null;
-  return processSubscriptionForBilling(subscriptionId, new Date(), repo);
+  if (await repo.subscriptionHasAnyOrder(subscriptionId)) {
+    console.info("[billing][first-order] skipped existing order", {
+      at: new Date().toISOString(),
+      subscriptionId,
+    });
+    return null;
+  }
+  console.info("[billing][first-order] start", {
+    at: new Date().toISOString(),
+    subscriptionId,
+  });
+  const result = await processSubscriptionForBilling(subscriptionId, new Date(), repo);
+  console.info("[billing][first-order] completed", {
+    at: new Date().toISOString(),
+    subscriptionId,
+    outcome: result.outcome,
+    orderId: result.order_id,
+    message: result.message,
+  });
+  return result;
 }
 
 /**

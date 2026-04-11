@@ -170,7 +170,20 @@ export async function sbSubmitSubscriptionConfirm(
     .eq("id", body.cycle_id);
   if (cyErr) throw new Error(cyErr.message);
 
+  console.info("[subscription-confirm] submitting first-order billing", {
+    at: new Date().toISOString(),
+    subscriptionId: body.subscription_id,
+    cycleId: body.cycle_id,
+  });
   const firstOrderResult = await billSubscriptionImmediatelyIfFirstOrder(body.subscription_id);
+  console.info("[subscription-confirm] first-order billing result", {
+    at: new Date().toISOString(),
+    subscriptionId: body.subscription_id,
+    cycleId: body.cycle_id,
+    outcome: firstOrderResult?.outcome ?? null,
+    orderId: firstOrderResult?.order_id ?? null,
+    message: firstOrderResult?.message ?? null,
+  });
   if (firstOrderResult && firstOrderResult.outcome !== "billed" && firstOrderResult.outcome !== "skipped_duplicate_order") {
     throw new Error(firstOrderResult.message ?? `FIRST_ORDER_BILLING_${firstOrderResult.outcome}`);
   }
