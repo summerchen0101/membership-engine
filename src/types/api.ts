@@ -112,3 +112,39 @@ export interface PostAddonResponse {
 export interface GetProductsResponse {
   products: Product[];
 }
+
+export interface PostCategoryBody {
+  name: string;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface PutCategoryBody {
+  name?: string;
+  sort_order?: number;
+  is_active?: boolean;
+}
+
+export interface PostProductBody {
+  name: string;
+  /** List / base price in cents (aligns with DB `price_cents`). */
+  price: number;
+  /** Add-on selling price in cents; defaults to `price`. */
+  addon_price?: number;
+  sku?: string;
+  currency?: string;
+  is_addon_allowed?: boolean;
+  category_id?: string | null;
+  /** Shown as `active` in DB. */
+  is_active?: boolean;
+  description?: string | null;
+}
+
+export interface PutProductBody {
+  name?: string;
+  price?: number;
+  addon_price?: number;
+  is_addon_allowed?: boolean;
+  category_id?: string | null;
+  is_active?: boolean;
+}

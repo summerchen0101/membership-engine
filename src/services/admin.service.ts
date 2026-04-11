@@ -30,7 +30,13 @@ export function adminListProducts(): Product[] {
 
 export function adminUpdateProduct(
   id: string,
-  patch: { is_addon_allowed?: boolean; price_cents?: number },
+  patch: {
+    is_addon_allowed?: boolean;
+    price_cents?: number;
+    addon_price_cents?: number;
+    category_id?: string | null;
+    active?: boolean;
+  },
 ): Product | null {
   if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
   return getMockStore().updateAdminProduct(id, patch);

@@ -1,3 +1,4 @@
+import { ProductQuickCreate } from "@/components/admin/ProductQuickCreate";
 import { ProductsAdminTable } from "@/components/admin/ProductsAdminTable";
 import { adminListProducts } from "@/services/admin.service";
 
@@ -15,14 +16,17 @@ export default function AdminProductsPage() {
       <div>
         <h1 className="text-2xl font-semibold text-zinc-900">商品</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          編輯可加購與價格（price_cents，與幣別最小單位一致）
+          編輯加購價（addon_price）、分類、可加購與上架；儲存使用 <code className="text-xs">PUT /api/products/:id</code>
         </p>
       </div>
 
       {error ? (
         <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>
       ) : (
-        <ProductsAdminTable initialProducts={products} />
+        <>
+          <ProductQuickCreate />
+          <ProductsAdminTable initialProducts={products} />
+        </>
       )}
     </div>
   );

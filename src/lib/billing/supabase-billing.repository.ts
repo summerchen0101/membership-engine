@@ -263,15 +263,20 @@ export class SupabaseBillingRepository implements BillingRepository {
     if (error) throw new Error(error.message);
     if (!data) return null;
     const r = data as Record<string, unknown>;
+    const addonRaw = r.addon_price_cents;
+    const priceCents = r.price_cents as number;
     return {
       id: r.id as string,
       sku: r.sku as string,
       name: r.name as string,
       description: (r.description as string) ?? null,
-      price_cents: r.price_cents as number,
+      price_cents: priceCents,
+      addon_price_cents:
+        typeof addonRaw === "number" && addonRaw >= 0 ? addonRaw : priceCents,
       currency: r.currency as string,
       type: r.type as Product["type"],
       is_addon_allowed: r.is_addon_allowed as boolean,
+      category_id: (r.category_id as string | null) ?? null,
       active: r.active as boolean,
       metadata: (r.metadata as Record<string, unknown>) ?? {},
       created_at: r.created_at as string,

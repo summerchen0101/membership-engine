@@ -33,6 +33,10 @@ export type AdminShipmentRow = AdminOrderRow;
 export interface PatchAdminProductBody {
   is_addon_allowed?: boolean;
   price_cents?: number;
+  addon_price_cents?: number;
+  category_id?: string | null;
+  /** DB column `active` (same as public API `is_active`). */
+  active?: boolean;
 }
 
 export interface PatchAdminShipmentBody {

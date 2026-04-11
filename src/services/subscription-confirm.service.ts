@@ -1,5 +1,6 @@
 import { isMockDb } from "@/lib/env";
 import { getMockStore } from "@/lib/mock-store";
+import { addonUnitPriceCents } from "@/lib/product-pricing";
 import { nowIso } from "@/lib/time";
 import type { PostSubscriptionConfirmBody } from "@/types/api";
 import type { Product, SubscriptionCycle, SubscriptionPlan, Subscription } from "@/types/database";
@@ -98,15 +99,16 @@ export function submitSubscriptionConfirm(body: PostSubscriptionConfirmBody): { 
       continue;
     }
     const product = store.products.get(line.product_id);
-    if (!product?.active || !product.is_addon_allowed) throw new Error("PRODUCT_NOT_ALLOWED");
-    const lineTotal = product.price_cents * q;
+    if (!product || !store.isAddonEligibleForCatalog(product)) throw new Error("PRODUCT_NOT_ALLOWED");
+    const unit = addonUnitPriceCents(product);
+    const lineTotal = unit * q;
     if (credit > lineTotal) throw new Error("CREDIT_EXCEEDS_LINE");
     totalCreditRequested += credit;
     normalized.push({
       product_id: line.product_id,
       quantity: q,
       credit_used_cents: credit,
-      unit_price_cents: product.price_cents,
+      unit_price_cents: unit,
       currency: product.currency,
     });
   }

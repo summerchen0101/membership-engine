@@ -3,6 +3,7 @@ import Link from "next/link";
 const links = [
   { href: "/admin/subscriptions", label: "訂閱" },
   { href: "/admin/orders", label: "訂單" },
+  { href: "/admin/categories", label: "分類" },
   { href: "/admin/products", label: "商品" },
   { href: "/admin/shipments", label: "出貨" },
 ] as const;

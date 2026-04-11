@@ -3,6 +3,7 @@ import {
   mockNotifyOrderCreated,
   mockNotifySubscriptionCycleOpened,
 } from "@/lib/notifications";
+import { addonUnitPriceCents } from "@/lib/product-pricing";
 import { addDays, addMonths, nowIso } from "@/lib/time";
 import type {
   AdminOrderDetail,
@@ -15,6 +16,7 @@ import {
   type Order,
   type OrderLineSnapshot,
   type Product,
+  type ProductCategory,
   type Subscription,
   type SubscriptionAddon,
   type SubscriptionAddonWithProduct,
@@ -29,7 +31,7 @@ import {
 type InternalAddon = SubscriptionAddon & { updated_at: string };
 
 /** Bump when adding/changing public `MockStore` methods so HMR does not keep a stale instance. */
-const MOCK_STORE_SINGLETON_VERSION = 4;
+const MOCK_STORE_SINGLETON_VERSION = 5;
 
 type MockStoreGlobal = {
   __membershipMockStore?: MockStore;
@@ -47,6 +49,7 @@ function monthsForInterval(interval: BillingInterval): number {
 export class MockStore {
   users = new Map<string, User>();
   plans = new Map<string, SubscriptionPlan>();
+  categories = new Map<string, ProductCategory>();
   products = new Map<string, Product>();
   subscriptions = new Map<string, Subscription>();
   cycles = new Map<string, SubscriptionCycle>();
@@ -71,6 +74,8 @@ export class MockStore {
     const addonTea = "11111111-1111-4111-8111-111111111103";
     const addonSnack = "11111111-1111-4111-8111-111111111104";
     const subId = "11111111-1111-4111-8111-111111111105";
+    const catBeverages = "44444444-4444-4444-8444-444444444401";
+    const catSnacks = "44444444-4444-4444-8444-444444444402";
 
     const t = nowIso();
     const periodStart = addMonths(t, -1);
@@ -132,15 +137,34 @@ export class MockStore {
       updated_at: t,
     });
 
+    this.categories.set(catBeverages, {
+      id: catBeverages,
+      name: "飲品加購",
+      sort_order: 10,
+      is_active: true,
+      created_at: t,
+      updated_at: t,
+    });
+    this.categories.set(catSnacks, {
+      id: catSnacks,
+      name: "零食加購",
+      sort_order: 20,
+      is_active: true,
+      created_at: t,
+      updated_at: t,
+    });
+
     this.products.set(addonTea, {
       id: addonTea,
       sku: "ADDON-TEA",
       name: "加購：茶包組",
       description: "一組 12 入",
       price_cents: 12000,
+      addon_price_cents: 12000,
       currency: "TWD",
       type: "addon",
       is_addon_allowed: true,
+      category_id: catBeverages,
       active: true,
       metadata: { list_price_cents: 15000 },
       created_at: t,
@@ -153,9 +177,11 @@ export class MockStore {
       name: "加購：堅果小包",
       description: "隨盒加購",
       price_cents: 8000,
+      addon_price_cents: 8000,
       currency: "TWD",
       type: "addon",
       is_addon_allowed: true,
+      category_id: catSnacks,
       active: true,
       metadata: { list_price_cents: 9900 },
       created_at: t,
@@ -238,9 +264,203 @@ export class MockStore {
     });
   }
 
+  private categoryForProduct(p: Product): ProductCategory | null {
+    if (!p.category_id) return null;
+    return this.categories.get(p.category_id) ?? null;
+  }
+
+  /** Strip joined `category` for persistence. */
+  private stripCategory(p: Product): Product {
+    const { category: _c, ...rest } = p;
+    return rest;
+  }
+
+  withProductCategory(p: Product): Product {
+    const c = this.categoryForProduct(p);
+    return { ...this.stripCategory(p), category: c };
+  }
+
+  private isAddonVisibleInCatalog(p: Product): boolean {
+    if (!p.active || !p.is_addon_allowed) return false;
+    const c = this.categoryForProduct(p);
+    if (p.category_id && (!c || !c.is_active)) return false;
+    return true;
+  }
+
+  /** Confirm / add-on APIs: same rules as `listAddonProducts`. */
+  isAddonEligibleForCatalog(p: Product): boolean {
+    this.seed();
+    return this.isAddonVisibleInCatalog(p);
+  }
+
   listAddonProducts(): Product[] {
     this.seed();
-    return [...this.products.values()].filter((p) => p.active && p.is_addon_allowed);
+    const rows = [...this.products.values()].filter((p) => this.isAddonVisibleInCatalog(p));
+    return this.sortProductsForCatalog(rows).map((p) => this.withProductCategory(p));
+  }
+
+  private sortProductsForCatalog(products: Product[]): Product[] {
+    return [...products].sort((a, b) => {
+      const ca = this.categoryForProduct(a);
+      const cb = this.categoryForProduct(b);
+      const sa = ca?.sort_order ?? 9999;
+      const sb = cb?.sort_order ?? 9999;
+      if (sa !== sb) return sa - sb;
+      return a.name.localeCompare(b.name);
+    });
+  }
+
+  listPublicProducts(): Product[] {
+    this.seed();
+    const rows = [...this.products.values()].filter((p) => p.active);
+    return this.sortProductsForCatalog(rows).map((p) => this.withProductCategory(p));
+  }
+
+  listCategoriesForAdmin(): ProductCategory[] {
+    this.seed();
+    return [...this.categories.values()].sort((a, b) =>
+      a.sort_order !== b.sort_order ? a.sort_order - b.sort_order : a.name.localeCompare(b.name),
+    );
+  }
+
+  createProductCategory(input: {
+    name: string;
+    sort_order?: number;
+    is_active?: boolean;
+  }): ProductCategory {
+    this.seed();
+    const t = nowIso();
+    const id = crypto.randomUUID();
+    const row: ProductCategory = {
+      id,
+      name: input.name.trim(),
+      sort_order: input.sort_order ?? 0,
+      is_active: input.is_active !== false,
+      created_at: t,
+      updated_at: t,
+    };
+    this.categories.set(id, row);
+    return row;
+  }
+
+  updateProductCategory(
+    id: string,
+    patch: { name?: string; sort_order?: number; is_active?: boolean },
+  ): ProductCategory | null {
+    this.seed();
+    const row = this.categories.get(id);
+    if (!row) return null;
+    const t = nowIso();
+    const next: ProductCategory = {
+      ...row,
+      name: patch.name !== undefined ? patch.name.trim() : row.name,
+      sort_order: patch.sort_order !== undefined ? patch.sort_order : row.sort_order,
+      is_active: patch.is_active !== undefined ? patch.is_active : row.is_active,
+      updated_at: t,
+    };
+    this.categories.set(id, next);
+    return next;
+  }
+
+  deleteProductCategory(id: string): boolean {
+    this.seed();
+    if (!this.categories.has(id)) return false;
+    for (const p of this.products.values()) {
+      if (p.category_id === id) {
+        this.products.set(p.id, { ...this.stripCategory(p), category_id: null, updated_at: nowIso() });
+      }
+    }
+    this.categories.delete(id);
+    return true;
+  }
+
+  createProduct(input: {
+    name: string;
+    sku?: string;
+    price_cents: number;
+    addon_price_cents?: number;
+    currency?: string;
+    is_addon_allowed?: boolean;
+    category_id?: string | null;
+    is_active?: boolean;
+    description?: string | null;
+  }): Product {
+    this.seed();
+    const t = nowIso();
+    const id = crypto.randomUUID();
+    const sku = input.sku?.trim() || `SKU-${id.slice(0, 8).toUpperCase()}`;
+    if ([...this.products.values()].some((p) => p.sku === sku)) throw new Error("SKU_EXISTS");
+    const price = Math.max(0, Math.floor(input.price_cents));
+    const addonPrice =
+      input.addon_price_cents !== undefined ? Math.max(0, Math.floor(input.addon_price_cents)) : price;
+    const catId = input.category_id ?? null;
+    if (catId && !this.categories.has(catId)) throw new Error("CATEGORY_NOT_FOUND");
+    const row: Product = {
+      id,
+      sku,
+      name: input.name.trim(),
+      description: input.description ?? null,
+      price_cents: price,
+      addon_price_cents: addonPrice,
+      currency: input.currency ?? "TWD",
+      type: "addon",
+      is_addon_allowed: input.is_addon_allowed === true,
+      category_id: catId,
+      active: input.is_active !== false,
+      metadata: {},
+      created_at: t,
+      updated_at: t,
+    };
+    this.products.set(id, row);
+    return this.withProductCategory(row);
+  }
+
+  updateProduct(
+    id: string,
+    patch: {
+      name?: string;
+      price_cents?: number;
+      addon_price_cents?: number;
+      is_addon_allowed?: boolean;
+      category_id?: string | null;
+      active?: boolean;
+      is_active?: boolean;
+    },
+  ): Product | null {
+    this.seed();
+    const row = this.products.get(id);
+    if (!row) return null;
+    const t = nowIso();
+    const active =
+      patch.active !== undefined
+        ? patch.active
+        : patch.is_active !== undefined
+          ? patch.is_active
+          : row.active;
+    let category_id = row.category_id;
+    if (patch.category_id !== undefined) {
+      if (patch.category_id !== null && !this.categories.has(patch.category_id)) {
+        throw new Error("CATEGORY_NOT_FOUND");
+      }
+      category_id = patch.category_id;
+    }
+    const next: Product = {
+      ...this.stripCategory(row),
+      name: patch.name !== undefined ? patch.name.trim() : row.name,
+      price_cents:
+        patch.price_cents !== undefined ? Math.max(0, Math.floor(patch.price_cents)) : row.price_cents,
+      addon_price_cents:
+        patch.addon_price_cents !== undefined
+          ? Math.max(0, Math.floor(patch.addon_price_cents))
+          : row.addon_price_cents,
+      is_addon_allowed:
+        patch.is_addon_allowed !== undefined ? patch.is_addon_allowed : row.is_addon_allowed,
+      category_id,
+      active,
+      updated_at: t,
+    };
+    this.products.set(id, next);
+    return this.withProductCategory(next);
   }
 
   /** Public catalog: active plans, packs ascending when `metadata.packs_per_month` is set. */
@@ -696,9 +916,10 @@ export class MockStore {
     if (cycle.status !== "pending") throw new Error("CYCLE_NOT_PENDING");
 
     const product = this.products.get(productId);
-    if (!product?.active || !product.is_addon_allowed) throw new Error("PRODUCT_NOT_ALLOWED");
+    if (!product || !this.isAddonVisibleInCatalog(product)) throw new Error("PRODUCT_NOT_ALLOWED");
 
     const t = nowIso();
+    const unit = addonUnitPriceCents(product);
     const existing = [...this.addons.values()].find(
       (a) => a.subscription_cycle_id === cycleId && a.product_id === productId,
     );
@@ -712,7 +933,7 @@ export class MockStore {
       const row: InternalAddon = {
         ...existing,
         quantity,
-        unit_price_cents: product.price_cents,
+        unit_price_cents: unit,
         currency: product.currency,
         subscription_id: cycle.subscription_id,
         credit_used_cents: existing.credit_used_cents ?? 0,
@@ -728,7 +949,7 @@ export class MockStore {
       subscription_id: cycle.subscription_id,
       product_id: productId,
       quantity,
-      unit_price_cents: product.price_cents,
+      unit_price_cents: unit,
       credit_used_cents: 0,
       currency: product.currency,
       created_at: t,
@@ -809,27 +1030,21 @@ export class MockStore {
 
   listAdminProducts(): Product[] {
     this.seed();
-    return [...this.products.values()].sort((a, b) => a.sku.localeCompare(b.sku));
+    const rows = [...this.products.values()];
+    return this.sortProductsForCatalog(rows).map((p) => this.withProductCategory(p));
   }
 
   updateAdminProduct(
     id: string,
-    patch: { is_addon_allowed?: boolean; price_cents?: number },
+    patch: {
+      is_addon_allowed?: boolean;
+      price_cents?: number;
+      addon_price_cents?: number;
+      category_id?: string | null;
+      active?: boolean;
+    },
   ): Product | null {
-    this.seed();
-    const p = this.products.get(id);
-    if (!p) return null;
-    const t = nowIso();
-    const next: Product = {
-      ...p,
-      is_addon_allowed:
-        patch.is_addon_allowed !== undefined ? patch.is_addon_allowed : p.is_addon_allowed,
-      price_cents: patch.price_cents !== undefined ? patch.price_cents : p.price_cents,
-      updated_at: t,
-    };
-    if (next.price_cents < 0) return null;
-    this.products.set(id, next);
-    return next;
+    return this.updateProduct(id, patch);
   }
 
   listAdminPendingShipments(): AdminShipmentRow[] {
@@ -871,7 +1086,8 @@ export function getMockStore(): MockStore {
     g.__membershipMockStoreVersion !== MOCK_STORE_SINGLETON_VERSION ||
     typeof g.__membershipMockStore.listActiveSubscriptionPlansOrdered !== "function" ||
     typeof g.__membershipMockStore.listAdminSubscriptions !== "function" ||
-    typeof g.__membershipMockStore.ensureCycleForNextBilling !== "function";
+    typeof g.__membershipMockStore.ensureCycleForNextBilling !== "function" ||
+    typeof g.__membershipMockStore.listCategoriesForAdmin !== "function";
   if (stale) {
     g.__membershipMockStore = new MockStore();
     g.__membershipMockStoreVersion = MOCK_STORE_SINGLETON_VERSION;

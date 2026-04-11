@@ -1,7 +1,7 @@
 "use client";
 
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
-import type { Product } from "@/types/database";
+import type { Product, ProductCategory } from "@/types/database";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -10,6 +10,7 @@ type Props = { initialProducts: Product[] };
 export function ProductsAdminTable({ initialProducts }: Props) {
   const router = useRouter();
   const [products, setProducts] = useState(initialProducts);
+  const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -17,18 +18,38 @@ export function ProductsAdminTable({ initialProducts }: Props) {
     setProducts(initialProducts);
   }, [initialProducts]);
 
+  useEffect(() => {
+    void fetch("/api/categories")
+      .then((r) => r.json())
+      .then((d: { categories?: ProductCategory[] }) => setCategories(d.categories ?? []))
+      .catch(() => setCategories([]));
+  }, []);
+
   const updateLocal = (id: string, patch: Partial<Product>) => {
     setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
   };
 
-  const save = async (id: string, body: { is_addon_allowed?: boolean; price_cents?: number }) => {
+  const save = async (
+    id: string,
+    body: {
+      addon_price: number;
+      is_addon_allowed: boolean;
+      category_id: string | null;
+      is_active: boolean;
+    },
+  ) => {
     setSavingId(id);
     setMessage(null);
     try {
-      const res = await fetch(`/api/admin/products/${id}`, {
-        method: "PATCH",
+      const res = await fetch(`/api/products/${id}`, {
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify({
+          addon_price: body.addon_price,
+          is_addon_allowed: body.is_addon_allowed,
+          category_id: body.category_id,
+          is_active: body.is_active,
+        }),
       });
       const data = (await res.json()) as { product?: Product; error?: string };
       if (!res.ok) {
@@ -53,8 +74,10 @@ export function ProductsAdminTable({ initialProducts }: Props) {
           <tr>
             <AdminTh>SKU</AdminTh>
             <AdminTh>名稱</AdminTh>
+            <AdminTh>分類</AdminTh>
+            <AdminTh>加購價（分）</AdminTh>
             <AdminTh>可加購</AdminTh>
-            <AdminTh>價格（分）</AdminTh>
+            <AdminTh>上架</AdminTh>
             <AdminTh>操作</AdminTh>
           </tr>
         </thead>
@@ -63,6 +86,7 @@ export function ProductsAdminTable({ initialProducts }: Props) {
             <ProductRow
               key={p.id}
               product={p}
+              categories={categories}
               disabled={savingId === p.id}
               onSave={(body) => void save(p.id, body)}
             />
@@ -75,20 +99,55 @@ export function ProductsAdminTable({ initialProducts }: Props) {
 
 function ProductRow({
   product,
+  categories,
   disabled,
   onSave,
 }: {
   product: Product;
+  categories: ProductCategory[];
   disabled: boolean;
-  onSave: (body: { is_addon_allowed?: boolean; price_cents?: number }) => void;
+  onSave: (body: {
+    addon_price: number;
+    is_addon_allowed: boolean;
+    category_id: string | null;
+    is_active: boolean;
+  }) => void;
 }) {
   const [allowed, setAllowed] = useState(product.is_addon_allowed);
-  const [priceCents, setPriceCents] = useState(String(product.price_cents));
+  const [active, setActive] = useState(product.active);
+  const [categoryId, setCategoryId] = useState(product.category_id ?? "");
+  const [addonPrice, setAddonPrice] = useState(String(product.addon_price_cents ?? product.price_cents));
 
   return (
     <tr>
       <AdminTd className="font-mono text-xs">{product.sku}</AdminTd>
-      <AdminTd>{product.name}</AdminTd>
+      <AdminTd className="max-w-[200px] truncate">{product.name}</AdminTd>
+      <AdminTd>
+        <select
+          value={categoryId}
+          onChange={(e) => setCategoryId(e.target.value)}
+          disabled={disabled}
+          className="max-w-[160px] rounded-lg border border-zinc-200 bg-white px-2 py-1 text-sm"
+        >
+          <option value="">未分類</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </AdminTd>
+      <AdminTd>
+        <input
+          type="number"
+          min={0}
+          className="w-24 rounded-lg border border-zinc-200 px-2 py-1 font-mono text-sm"
+          value={addonPrice}
+          onChange={(e) => setAddonPrice(e.target.value)}
+          disabled={disabled}
+        />
+        <span className="ml-1 text-xs text-zinc-500">{product.currency}</span>
+      </AdminTd>
       <AdminTd>
         <label className="flex items-center gap-2">
           <input
@@ -97,19 +156,17 @@ function ProductRow({
             onChange={(e) => setAllowed(e.target.checked)}
             disabled={disabled}
           />
-          <span className="text-xs text-zinc-600">is_addon_allowed</span>
         </label>
       </AdminTd>
       <AdminTd>
-        <input
-          type="number"
-          min={0}
-          className="w-28 rounded-lg border border-zinc-200 px-2 py-1 font-mono text-sm"
-          value={priceCents}
-          onChange={(e) => setPriceCents(e.target.value)}
-          disabled={disabled}
-        />
-        <span className="ml-2 text-xs text-zinc-500">{product.currency}</span>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={active}
+            onChange={(e) => setActive(e.target.checked)}
+            disabled={disabled}
+          />
+        </label>
       </AdminTd>
       <AdminTd>
         <button
@@ -117,8 +174,10 @@ function ProductRow({
           disabled={disabled}
           onClick={() =>
             onSave({
+              addon_price: Math.max(0, Math.floor(Number(addonPrice) || 0)),
               is_addon_allowed: allowed,
-              price_cents: Math.max(0, Math.floor(Number(priceCents) || 0)),
+              category_id: categoryId || null,
+              is_active: active,
             })
           }
           className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-50"

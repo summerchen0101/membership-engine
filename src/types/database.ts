@@ -69,15 +69,30 @@ export interface SubscriptionCycle {
   updated_at: string;
 }
 
+export interface ProductCategory {
+  id: string;
+  name: string;
+  sort_order: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Product {
   id: string;
   sku: string;
   name: string;
   description: string | null;
+  /** Base / list price (cents). */
   price_cents: number;
+  /** Price charged when item is chosen as subscription add-on (cents). */
+  addon_price_cents: number;
   currency: string;
   type: ProductType;
   is_addon_allowed: boolean;
+  category_id: string | null;
+  /** Joined in API responses when listing with category. */
+  category?: ProductCategory | null;
   active: boolean;
   metadata: Record<string, unknown>;
   created_at: string;
