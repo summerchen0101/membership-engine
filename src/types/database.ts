@@ -20,6 +20,8 @@ export interface User {
   email: string | null;
   display_name: string | null;
   avatar_url: string | null;
+  phone?: string | null;
+  address?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -93,6 +95,20 @@ export interface SubscriptionAddon {
   updated_at: string;
 }
 
+export type OrderLineKind = "subscription_plan" | "addon";
+
+/** Snapshot written at billing time; mirrors `order_line_items` rows. */
+export interface OrderLineSnapshot {
+  kind: OrderLineKind;
+  name: string;
+  sku: string | null;
+  quantity: number;
+  unit_price_cents: number;
+  line_total_cents: number;
+  subscription_plan_id?: string;
+  product_id?: string;
+}
+
 export interface Order {
   id: string;
   subscription_cycle_id: string;
@@ -102,9 +118,28 @@ export interface Order {
   credit_applied_cents: number;
   total_cents: number;
   currency: string;
+  /** Engine stores `lines` (and optional extras) — see `OrderLineSnapshot`. */
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
+}
+
+export function getOrderLineSnapshots(order: Order): OrderLineSnapshot[] {
+  const raw = order.metadata?.lines;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isOrderLineSnapshot);
+}
+
+function isOrderLineSnapshot(x: unknown): x is OrderLineSnapshot {
+  if (!x || typeof x !== "object") return false;
+  const o = x as Record<string, unknown>;
+  return (
+    (o.kind === "subscription_plan" || o.kind === "addon") &&
+    typeof o.name === "string" &&
+    typeof o.quantity === "number" &&
+    typeof o.unit_price_cents === "number" &&
+    typeof o.line_total_cents === "number"
+  );
 }
 
 export interface UserCredit {

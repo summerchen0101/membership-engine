@@ -1,14 +1,18 @@
-import { mockNotifyOrderCreated, mockNotifySubscriptionCycleOpened } from "@/lib/notifications";
+import {
+  mockNotifyCycleAutoConfirmed,
+  mockNotifyOrderCreated,
+  mockNotifySubscriptionCycleOpened,
+} from "@/lib/notifications";
 import { addDays, addMonths, nowIso } from "@/lib/time";
 import type {
   BillingInterval,
   Order,
+  OrderLineSnapshot,
   Product,
   Subscription,
   SubscriptionAddon,
   SubscriptionAddonWithProduct,
   SubscriptionCycle,
-  SubscriptionCycleStatus,
   SubscriptionDetail,
   SubscriptionPlan,
   User,
@@ -17,7 +21,17 @@ import type {
 
 type InternalAddon = SubscriptionAddon & { updated_at: string };
 
-const g = globalThis as unknown as { __membershipMockStore?: MockStore };
+/** Bump when adding/changing public `MockStore` methods so HMR does not keep a stale instance. */
+const MOCK_STORE_SINGLETON_VERSION = 2;
+
+type MockStoreGlobal = {
+  __membershipMockStore?: MockStore;
+  __membershipMockStoreVersion?: number;
+};
+
+function mockStoreGlobal(): MockStoreGlobal {
+  return globalThis as unknown as MockStoreGlobal;
+}
 
 function monthsForInterval(interval: BillingInterval): number {
   return interval === "year" ? 12 : 1;
@@ -44,7 +58,9 @@ export class MockStore {
     this.seeded = true;
 
     const userId = "11111111-1111-4111-8111-111111111101";
-    const planId = "11111111-1111-4111-8111-111111111102";
+    const plan20 = "22222222-2222-4222-8222-222222222201";
+    const plan30 = "22222222-2222-4222-8222-222222222202";
+    const plan50 = "22222222-2222-4222-8222-222222222203";
     const addonTea = "11111111-1111-4111-8111-111111111103";
     const addonSnack = "11111111-1111-4111-8111-111111111104";
     const subId = "11111111-1111-4111-8111-111111111105";
@@ -58,20 +74,52 @@ export class MockStore {
       email: "demo@example.com",
       display_name: "Demo Member",
       avatar_url: null,
+      phone: null,
+      address: null,
       created_at: t,
       updated_at: t,
     });
 
-    this.plans.set(planId, {
-      id: planId,
-      slug: "monthly-box",
-      name: "每月訂閱盒",
-      description: "MVP 預設方案",
-      price_cents: 99000,
-      currency: "TWD",
+    this.plans.set(plan20, {
+      id: plan20,
+      slug: "packs-20-month",
+      name: "20 packs / month",
+      description: "每月 20 包",
+      price_cents: 990_00,
+      currency: "USD",
       billing_interval: "month",
       trial_days: 0,
-      metadata: {},
+      metadata: { packs_per_month: 20 },
+      active: true,
+      created_at: t,
+      updated_at: t,
+    });
+
+    this.plans.set(plan30, {
+      id: plan30,
+      slug: "packs-30-month",
+      name: "30 packs / month",
+      description: "每月 30 包 — 最受歡迎",
+      price_cents: 1450_00,
+      currency: "USD",
+      billing_interval: "month",
+      trial_days: 0,
+      metadata: { packs_per_month: 30, recommended: true },
+      active: true,
+      created_at: t,
+      updated_at: t,
+    });
+
+    this.plans.set(plan50, {
+      id: plan50,
+      slug: "packs-50-month",
+      name: "50 packs / month",
+      description: "每月 50 包",
+      price_cents: 2450_00,
+      currency: "USD",
+      billing_interval: "month",
+      trial_days: 0,
+      metadata: { packs_per_month: 50 },
       active: true,
       created_at: t,
       updated_at: t,
@@ -110,7 +158,7 @@ export class MockStore {
     this.subscriptions.set(subId, {
       id: subId,
       user_id: userId,
-      plan_id: planId,
+      plan_id: plan30,
       status: "active",
       current_period_start: periodStart,
       current_period_end: nextBill,
@@ -131,6 +179,82 @@ export class MockStore {
   listAddonProducts(): Product[] {
     this.seed();
     return [...this.products.values()].filter((p) => p.active && p.is_addon_allowed);
+  }
+
+  /** Public catalog: active plans, packs ascending when `metadata.packs_per_month` is set. */
+  listActiveSubscriptionPlansOrdered(): SubscriptionPlan[] {
+    this.seed();
+    return [...this.plans.values()]
+      .filter((p) => p.active)
+      .sort((a, b) => {
+        const pa =
+          typeof a.metadata?.packs_per_month === "number" ? a.metadata.packs_per_month : 0;
+        const pb =
+          typeof b.metadata?.packs_per_month === "number" ? b.metadata.packs_per_month : 0;
+        return pa - pb;
+      });
+  }
+
+  upsertUserFromCheckoutProfile(input: {
+    name: string;
+    phone: string;
+    email: string;
+    address: string;
+  }): User {
+    this.seed();
+    const normalizedEmail = input.email.trim().toLowerCase();
+    const t = nowIso();
+    for (const u of this.users.values()) {
+      if (u.email?.trim().toLowerCase() === normalizedEmail) {
+        const updated: User = {
+          ...u,
+          display_name: input.name.trim(),
+          phone: input.phone.trim(),
+          address: input.address.trim(),
+          email: input.email.trim(),
+          updated_at: t,
+        };
+        this.users.set(u.id, updated);
+        return updated;
+      }
+    }
+    const id = crypto.randomUUID();
+    const user: User = {
+      id,
+      email: input.email.trim(),
+      display_name: input.name.trim(),
+      avatar_url: null,
+      phone: input.phone.trim(),
+      address: input.address.trim(),
+      created_at: t,
+      updated_at: t,
+    };
+    this.users.set(id, user);
+    if (!this.credits.has(id)) {
+      this.credits.set(id, { user_id: id, balance_cents: 0, updated_at: t });
+    }
+    return user;
+  }
+
+  checkoutCreateSubscription(input: {
+    plan_id: string;
+    name: string;
+    phone: string;
+    email: string;
+    address: string;
+    next_billing_at?: string;
+  }): Subscription {
+    const user = this.upsertUserFromCheckoutProfile({
+      name: input.name,
+      phone: input.phone,
+      email: input.email,
+      address: input.address,
+    });
+    return this.createSubscription({
+      user_id: user.id,
+      plan_id: input.plan_id,
+      next_billing_at: input.next_billing_at,
+    });
   }
 
   createSubscription(input: {
@@ -201,21 +325,70 @@ export class MockStore {
     return cycle;
   }
 
-  private resolveCycleStatusesAndBill(): void {
-    const now = new Date(nowIso());
-    for (const cycle of [...this.cycles.values()]) {
-      if (cycle.status === "billed" || cycle.status === "skipped") continue;
-      const billingAt = new Date(cycle.billing_at);
-      if (now < billingAt) continue;
+  /**
+   * Cycles whose `billing_at` has passed and are not finished.
+   * Sorted for deterministic multi-subscription runs.
+   */
+  private dueCyclesForBilling(): SubscriptionCycle[] {
+    const nowMs = Date.now();
+    return [...this.cycles.values()]
+      .filter((c) => {
+        if (c.status === "billed" || c.status === "skipped") return false;
+        return new Date(c.billing_at).getTime() <= nowMs;
+      })
+      .sort((a, b) => {
+        const d = new Date(a.billing_at).getTime() - new Date(b.billing_at).getTime();
+        if (d !== 0) return d;
+        return a.id.localeCompare(b.id);
+      });
+  }
 
-      let status: SubscriptionCycleStatus = cycle.status;
-      if (status === "pending") {
-        status = "auto_confirmed";
-        this.patchCycle(cycle.id, { status, updated_at: nowIso() });
+  /** At `billing_at`, pending → auto_confirmed (same billing outcome as manual confirm). */
+  private applyAutoConfirmAtBillingDeadline(cycle: SubscriptionCycle): void {
+    if (cycle.status !== "pending") return;
+    const sub = this.subscriptions.get(cycle.subscription_id);
+    if (!sub) return;
+
+    const t = nowIso();
+    const metadata: Record<string, unknown> = {
+      ...cycle.metadata,
+      confirmation: {
+        source: "auto_deadline" as const,
+        resolved_at: t,
+      },
+    };
+
+    this.patchCycle(cycle.id, {
+      status: "auto_confirmed",
+      metadata,
+      updated_at: t,
+    });
+
+    mockNotifyCycleAutoConfirmed({
+      userId: sub.user_id,
+      subscriptionId: sub.id,
+      cycleId: cycle.id,
+      billingAt: cycle.billing_at,
+    });
+  }
+
+  /**
+   * Billing pipeline: (1) open confirmation cycles, (2) at deadline auto-confirm pending,
+   * (3) create order with line snapshot (plan + addons).
+   */
+  private processDueCycles(): void {
+    for (const snapshot of this.dueCyclesForBilling()) {
+      const cycle = this.cycles.get(snapshot.id);
+      if (!cycle || cycle.status === "billed" || cycle.status === "skipped") continue;
+
+      if (cycle.status === "pending") {
+        this.applyAutoConfirmAtBillingDeadline(cycle);
       }
 
-      if (status === "confirmed" || status === "auto_confirmed") {
-        this.createOrderForCycle(cycle.id);
+      const ready = this.cycles.get(cycle.id);
+      if (!ready || ready.status === "billed" || ready.status === "skipped") continue;
+      if (ready.status === "confirmed" || ready.status === "auto_confirmed") {
+        this.createOrderForCycle(ready.id);
       }
     }
   }
@@ -224,6 +397,42 @@ export class MockStore {
     const c = this.cycles.get(id);
     if (!c) return;
     this.cycles.set(id, { ...c, ...patch });
+  }
+
+  private buildOrderLineSnapshots(plan: SubscriptionPlan, addonRows: InternalAddon[]): OrderLineSnapshot[] {
+    const lines: OrderLineSnapshot[] = [
+      {
+        kind: "subscription_plan",
+        name: plan.name,
+        sku: plan.slug,
+        quantity: 1,
+        unit_price_cents: plan.price_cents,
+        line_total_cents: plan.price_cents,
+        subscription_plan_id: plan.id,
+      },
+    ];
+
+    const sorted = [...addonRows].sort((a, b) => {
+      const pa = this.products.get(a.product_id);
+      const pb = this.products.get(b.product_id);
+      return (pa?.sku ?? a.product_id).localeCompare(pb?.sku ?? b.product_id);
+    });
+
+    for (const row of sorted) {
+      const product = this.products.get(row.product_id);
+      const lineTotal = row.unit_price_cents * row.quantity;
+      lines.push({
+        kind: "addon",
+        name: product?.name ?? "加購品（資料缺失）",
+        sku: product?.sku ?? null,
+        quantity: row.quantity,
+        unit_price_cents: row.unit_price_cents,
+        line_total_cents: lineTotal,
+        product_id: row.product_id,
+      });
+    }
+
+    return lines;
   }
 
   private createOrderForCycle(cycleId: string) {
@@ -238,8 +447,8 @@ export class MockStore {
     if (!plan) return;
 
     const addonLines = [...this.addons.values()].filter((a) => a.subscription_cycle_id === cycleId);
-    const addonsCents = addonLines.reduce((s, a) => s + a.unit_price_cents * a.quantity, 0);
-    const subtotal = plan.price_cents + addonsCents;
+    const lines = this.buildOrderLineSnapshots(plan, addonLines);
+    const subtotal = lines.reduce((sum, line) => sum + line.line_total_cents, 0);
 
     const creditRow = this.credits.get(sub.user_id);
     const balance = creditRow?.balance_cents ?? 0;
@@ -253,6 +462,7 @@ export class MockStore {
 
     const total = Math.max(0, subtotal - creditApplied);
     const t = nowIso();
+    const addonLineCount = lines.filter((l) => l.kind === "addon").length;
     const order: Order = {
       id: crypto.randomUUID(),
       subscription_cycle_id: cycleId,
@@ -262,7 +472,11 @@ export class MockStore {
       credit_applied_cents: creditApplied,
       total_cents: total,
       currency: plan.currency,
-      metadata: {},
+      metadata: {
+        lines,
+        subscription_id: sub.id,
+        subscription_cycle_id: cycleId,
+      },
       created_at: t,
       updated_at: t,
     };
@@ -284,6 +498,8 @@ export class MockStore {
       userId: sub.user_id,
       orderId: order.id,
       totalCents: total,
+      lineCount: lines.length,
+      addonLineCount,
     });
   }
 
@@ -293,7 +509,7 @@ export class MockStore {
       if (sub.status !== "active") continue;
       this.openCycleIfDue(sub);
     }
-    this.resolveCycleStatusesAndBill();
+    this.processDueCycles();
   }
 
   getSubscription(id: string): SubscriptionDetail | null {
@@ -339,16 +555,22 @@ export class MockStore {
     if (cycle.status !== "pending") throw new Error("CYCLE_NOT_PENDING");
 
     const t = nowIso();
-    const meta =
-      creditToApplyCents != null && creditToApplyCents > 0
-        ? { ...cycle.metadata, credit_to_apply_cents: creditToApplyCents }
-        : cycle.metadata;
+    const metadata: Record<string, unknown> = {
+      ...cycle.metadata,
+      confirmation: {
+        source: "user" as const,
+        resolved_at: t,
+      },
+    };
+    if (creditToApplyCents != null && creditToApplyCents > 0) {
+      metadata.credit_to_apply_cents = creditToApplyCents;
+    }
 
     const updated: SubscriptionCycle = {
       ...cycle,
       status: "confirmed",
       user_action_at: t,
-      metadata: meta,
+      metadata,
       updated_at: t,
     };
     this.cycles.set(cycleId, updated);
@@ -402,6 +624,16 @@ export class MockStore {
 }
 
 export function getMockStore(): MockStore {
-  if (!g.__membershipMockStore) g.__membershipMockStore = new MockStore();
-  return g.__membershipMockStore;
+  const g = mockStoreGlobal();
+  const stale =
+    !g.__membershipMockStore ||
+    g.__membershipMockStoreVersion !== MOCK_STORE_SINGLETON_VERSION ||
+    typeof g.__membershipMockStore.listActiveSubscriptionPlansOrdered !== "function";
+  if (stale) {
+    g.__membershipMockStore = new MockStore();
+    g.__membershipMockStoreVersion = MOCK_STORE_SINGLETON_VERSION;
+  }
+  const store = g.__membershipMockStore;
+  if (!store) throw new Error("MockStore failed to initialize");
+  return store;
 }

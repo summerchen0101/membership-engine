@@ -1,5 +1,6 @@
 import { isMockDb } from "@/lib/env";
 import { getMockStore } from "@/lib/mock-store";
+import type { PostSubscriptionBodyCheckout } from "@/types/api";
 import type { Subscription, SubscriptionAddon, SubscriptionDetail } from "@/types/database";
 
 export function createSubscription(input: {
@@ -11,6 +12,13 @@ export function createSubscription(input: {
     throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
   }
   return getMockStore().createSubscription(input);
+}
+
+export function checkoutCreateSubscription(input: PostSubscriptionBodyCheckout): Subscription {
+  if (!isMockDb()) {
+    throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
+  }
+  return getMockStore().checkoutCreateSubscription(input);
 }
 
 export function getSubscriptionDetail(id: string): SubscriptionDetail | null {

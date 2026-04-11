@@ -1,15 +1,49 @@
-import type { Product, SubscriptionDetail } from "./database";
+import type { Product, SubscriptionDetail, SubscriptionPlan } from "./database";
 
 export interface ApiErrorBody {
   error: string;
   code?: string;
 }
 
-export interface PostSubscriptionBody {
+/** Legacy: known `user_id` + `plan_id`. */
+export interface PostSubscriptionBodyLegacy {
   user_id: string;
   plan_id: string;
-  /** ISO date — optional override for `next_billing_at` (dev / tests) */
   next_billing_at?: string;
+}
+
+/** Landing checkout: profile + `plan_id`. */
+export interface PostSubscriptionBodyCheckout {
+  plan_id: string;
+  name: string;
+  phone: string;
+  email: string;
+  address: string;
+  next_billing_at?: string;
+}
+
+export type PostSubscriptionBody = PostSubscriptionBodyLegacy | PostSubscriptionBodyCheckout;
+
+export function isCheckoutSubscriptionBody(
+  b: PostSubscriptionBody,
+): b is PostSubscriptionBodyCheckout {
+  if (!b || typeof b !== "object" || typeof (b as PostSubscriptionBodyCheckout).plan_id !== "string")
+    return false;
+  const x = b as unknown as Record<string, unknown>;
+  return (
+    typeof x.email === "string" &&
+    x.email.trim().length > 0 &&
+    typeof x.name === "string" &&
+    x.name.trim().length > 0 &&
+    typeof x.phone === "string" &&
+    x.phone.trim().length > 0 &&
+    typeof x.address === "string" &&
+    x.address.trim().length > 0
+  );
+}
+
+export interface GetSubscriptionPlansResponse {
+  plans: SubscriptionPlan[];
 }
 
 export interface PostSubscriptionResponse {

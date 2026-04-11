@@ -1,18 +1,11 @@
 "use client";
 
 import { DEMO_SUBSCRIPTION_ID } from "@/lib/demo";
+import { formatMoney } from "@/lib/format-money";
 import type { GetProductsResponse, GetSubscriptionResponse } from "@/types/api";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-
-function formatTwd(cents: number) {
-  return new Intl.NumberFormat("zh-TW", {
-    style: "currency",
-    currency: "TWD",
-    maximumFractionDigits: 0,
-  }).format(cents / 100);
-}
 
 export function SubscriptionConfirmClient() {
   const search = useSearchParams();
@@ -62,6 +55,7 @@ export function SubscriptionConfirmClient() {
 
   const pending = detail?.pending_cycle;
   const balance = detail?.credits?.balance_cents ?? 0;
+  const planCurrency = detail?.plan.currency ?? "USD";
 
   const addonPreviewTotal = useMemo(() => {
     let sum = 0;
@@ -71,6 +65,8 @@ export function SubscriptionConfirmClient() {
     }
     return sum;
   }, [products, addonQty]);
+
+  const addonCurrency = products[0]?.currency ?? "TWD";
 
   const handleSaveAddons = async () => {
     if (!pending) return;
@@ -136,7 +132,7 @@ export function SubscriptionConfirmClient() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
+      <div className="rounded-2xl border border-zinc-200 bg-white p-8 text-zinc-600 shadow-sm">
         載入中…
       </div>
     );
@@ -144,7 +140,7 @@ export function SubscriptionConfirmClient() {
 
   if (!detail) {
     return (
-      <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+      <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-red-800 shadow-sm">
         {error ?? "找不到訂閱"}
       </div>
     );
@@ -153,40 +149,38 @@ export function SubscriptionConfirmClient() {
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-8">
       <header className="space-y-2">
-        <p className="text-sm font-medium text-violet-600 dark:text-violet-400">Membership Engine</p>
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
-          訂單確認
-        </h1>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="text-sm font-medium text-violet-600">Membership Engine</p>
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">訂單確認</h1>
+        <p className="text-sm text-zinc-600">
           在出貨前可確認本週期內容、使用購物金，或加購商品。若未操作，系統將於扣款日自動確認。
         </p>
         <Link
           href="/"
-          className="inline-flex text-sm font-medium text-violet-600 underline-offset-4 hover:underline dark:text-violet-400"
+          className="inline-flex text-sm font-medium text-violet-600 underline-offset-4 hover:underline"
         >
           回到首頁
         </Link>
       </header>
 
-      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-        <h2 className="text-lg font-medium text-zinc-900 dark:text-zinc-50">訂閱方案</h2>
+      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-medium text-zinc-900">訂閱方案</h2>
         <div className="mt-4 space-y-1">
           <p className="text-base font-medium">{detail.plan.name}</p>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400">{detail.plan.description}</p>
-          <p className="pt-2 text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-            {formatTwd(detail.plan.price_cents)}
+          <p className="text-sm text-zinc-600">{detail.plan.description}</p>
+          <p className="pt-2 text-2xl font-semibold text-zinc-900">
+            {formatMoney(detail.plan.price_cents, planCurrency)}
             <span className="ml-2 text-sm font-normal text-zinc-500">/ {detail.plan.billing_interval}</span>
           </p>
         </div>
       </section>
 
-      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
-        <h2 className="text-lg font-medium text-zinc-900 dark:text-zinc-50">購物金</h2>
-        <p className="mt-3 text-3xl font-semibold text-emerald-700 dark:text-emerald-400">
-          {formatTwd(balance)}
+      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
+        <h2 className="text-lg font-medium text-zinc-900">購物金</h2>
+        <p className="mt-3 text-3xl font-semibold text-emerald-700">
+          {formatMoney(balance, planCurrency)}
         </p>
         {pending && (
-          <label className="mt-4 block text-sm text-zinc-600 dark:text-zinc-400">
+          <label className="mt-4 block text-sm text-zinc-600">
             本次折抵（元，可為 0）
             <input
               type="number"
@@ -194,27 +188,31 @@ export function SubscriptionConfirmClient() {
               max={Math.floor(balance / 100)}
               value={Math.floor(creditInput / 100)}
               onChange={(e) => setCreditInput(Math.max(0, Number(e.target.value) || 0) * 100)}
-              className="mt-2 w-full rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-zinc-900 outline-none ring-violet-500 focus:ring-2 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+              className="mt-2 w-full rounded-xl border border-zinc-200 bg-white px-3 py-2 text-zinc-900 outline-none ring-violet-500 focus:ring-2"
             />
           </label>
         )}
       </section>
 
-      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-950">
+      <section className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
         <div className="flex items-center justify-between gap-4">
-          <h2 className="text-lg font-medium text-zinc-900 dark:text-zinc-50">可加購商品</h2>
-          <span className="text-sm text-zinc-500">預估加購小計 {formatTwd(addonPreviewTotal)}</span>
+          <h2 className="text-lg font-medium text-zinc-900">可加購商品</h2>
+          <span className="text-sm text-zinc-500">
+            預估加購小計 {formatMoney(addonPreviewTotal, addonCurrency)}
+          </span>
         </div>
-        <ul className="mt-4 divide-y divide-zinc-100 dark:divide-zinc-800">
+        <ul className="mt-4 divide-y divide-zinc-100">
           {products.map((p) => (
             <li key={p.id} className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <p className="font-medium text-zinc-900 dark:text-zinc-50">{p.name}</p>
-                <p className="text-sm text-zinc-600 dark:text-zinc-400">{p.description}</p>
-                <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">{formatTwd(p.price_cents)}</p>
+                <p className="font-medium text-zinc-900">{p.name}</p>
+                <p className="text-sm text-zinc-600">{p.description}</p>
+                <p className="text-sm font-medium text-zinc-800">
+                  {formatMoney(p.price_cents, p.currency)}
+                </p>
               </div>
               <div className="flex items-center gap-3">
-                <label className="text-sm text-zinc-600 dark:text-zinc-400">
+                <label className="text-sm text-zinc-600">
                   數量
                   <input
                     type="number"
@@ -226,7 +224,7 @@ export function SubscriptionConfirmClient() {
                         [p.id]: Math.max(0, Math.floor(Number(e.target.value)) || 0),
                       }))
                     }
-                    className="ml-2 w-20 rounded-lg border border-zinc-200 bg-zinc-50 px-2 py-1 text-right text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50"
+                    className="ml-2 w-20 rounded-lg border border-zinc-200 bg-white px-2 py-1 text-right text-zinc-900"
                   />
                 </label>
               </div>
@@ -238,39 +236,41 @@ export function SubscriptionConfirmClient() {
             type="button"
             onClick={() => void handleSaveAddons()}
             disabled={busy}
-            className="mt-4 w-full rounded-xl border border-zinc-200 px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-900"
+            className="mt-4 w-full rounded-xl border border-zinc-200 bg-white px-4 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
           >
             僅更新加購
           </button>
         )}
       </section>
 
-      <section className="rounded-2xl border border-zinc-200 bg-zinc-50 p-6 dark:border-zinc-800 dark:bg-zinc-900/40">
-        <h2 className="text-lg font-medium text-zinc-900 dark:text-zinc-50">本週期狀態</h2>
+      <section className="rounded-2xl border border-zinc-100 bg-zinc-50 p-6">
+        <h2 className="text-lg font-medium text-zinc-900">本週期狀態</h2>
         {!pending && (
-          <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
+          <p className="mt-3 text-sm text-zinc-600">
             目前沒有待確認的週期（可能已確認、已出帳，或尚未進入確認視窗）。下次帳務日前{" "}
             {detail.subscription.confirmation_lead_days} 天會再次開啟。
           </p>
         )}
         {pending && (
-          <div className="mt-3 space-y-2 text-sm text-zinc-700 dark:text-zinc-300">
+          <div className="mt-3 space-y-2 text-sm text-zinc-700">
             <p>
               狀態：<span className="font-semibold">{pending.status}</span>
             </p>
             <p>帳務日（ISO）：{pending.billing_at}</p>
-            <p>週期：{pending.period_start} → {pending.period_end}</p>
+            <p>
+              週期：{pending.period_start} → {pending.period_end}
+            </p>
           </div>
         )}
       </section>
 
       {message && (
-        <p className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           {message}
         </p>
       )}
       {error && (
-        <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-100">
+        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
           {error}
         </p>
       )}
