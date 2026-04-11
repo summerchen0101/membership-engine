@@ -16,6 +16,15 @@ function listPriceCents(p: Product): number | null {
   return typeof raw === "number" && raw > 0 ? raw : null;
 }
 
+type ConfirmedSummary = {
+  planName: string;
+  planPriceCents: number;
+  currency: string;
+  addons: { name: string; quantity: number; subtotal: number }[];
+  creditAppliedCents: number;
+  totalCents: number;
+};
+
 export function SubscriptionConfirmClient() {
   const search = useSearchParams();
   const subscriptionId =
@@ -28,6 +37,7 @@ export function SubscriptionConfirmClient() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmedSummary, setConfirmedSummary] = useState<ConfirmedSummary | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -160,8 +170,19 @@ export function SubscriptionConfirmClient() {
         }),
       });
       if (!res.ok) throw new Error(await res.text());
+      setConfirmedSummary({
+        planName: data.plan.name,
+        planPriceCents: planSubtotal,
+        currency: planCurrency,
+        addons: selectedAddonLines.map((line) => ({
+          name: line.product.name,
+          quantity: line.quantity,
+          subtotal: line.subtotal,
+        })),
+        creditAppliedCents: totalCreditRequested,
+        totalCents: orderTotal,
+      });
       setMessage("已送出本期訂單確認");
-      await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "確認失敗");
     } finally {
@@ -181,6 +202,84 @@ export function SubscriptionConfirmClient() {
     return (
       <div className="relative mx-auto max-w-[1040px] rounded-[28px] border border-red-200 bg-red-50 p-8 text-red-800 shadow-[0_18px_50px_rgba(36,26,77,0.08)]">
         {error ?? "找不到訂閱"}
+      </div>
+    );
+  }
+
+  if (confirmedSummary) {
+    return (
+      <div className="relative mx-auto flex max-w-[840px] flex-col gap-6">
+        <header className="space-y-2">
+          <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">訂購完成</p>
+          <h1 className="text-[2rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.2rem]">
+            已收到你的訂購
+          </h1>
+          <p className="text-base leading-8 text-zinc-500">
+            以下是本次訂購明細。我們已寄送確認信到你的信箱；每月訂購成立前也會再次寄出通知，
+            隨時可停止，不綁約。
+          </p>
+        </header>
+
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+          <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">訂購明細</h2>
+          <div className="mt-5 space-y-3">
+            <div className="flex items-start justify-between gap-4 rounded-[20px] bg-[#faf7f2] px-5 py-4">
+              <div>
+                <p className="text-sm font-bold text-zinc-900">{confirmedSummary.planName}</p>
+                <p className="mt-1 text-sm text-zinc-500">方案</p>
+              </div>
+              <p className="text-sm font-bold text-zinc-900">
+                {formatMoney(confirmedSummary.planPriceCents, confirmedSummary.currency)}
+              </p>
+            </div>
+
+            {confirmedSummary.addons.map((addon, index) => (
+              <div
+                key={`${addon.name}-${index}`}
+                className="flex items-start justify-between gap-4 rounded-[20px] border border-[#eee5da] px-5 py-4"
+              >
+                <div>
+                  <p className="text-sm font-bold text-zinc-900">{addon.name}</p>
+                  <p className="mt-1 text-sm text-zinc-500">數量 {addon.quantity}</p>
+                </div>
+                <p className="text-sm font-bold text-zinc-900">
+                  {formatMoney(addon.subtotal, confirmedSummary.currency)}
+                </p>
+              </div>
+            ))}
+
+            {confirmedSummary.creditAppliedCents > 0 ? (
+              <div className="flex items-center justify-between rounded-[20px] border border-emerald-100 bg-emerald-50 px-5 py-4">
+                <span className="text-sm font-semibold text-emerald-800">購物金折抵</span>
+                <span className="text-sm font-bold text-emerald-800">
+                  - {formatMoney(confirmedSummary.creditAppliedCents, confirmedSummary.currency)}
+                </span>
+              </div>
+            ) : null}
+
+            <div className="flex items-center justify-between rounded-[22px] bg-[#f6f1ff] px-5 py-5">
+              <span className="text-base font-semibold text-zinc-700">總金額</span>
+              <span className="text-[1.45rem] font-black tracking-[-0.03em] text-[#6351dc]">
+                {formatMoney(confirmedSummary.totalCents, confirmedSummary.currency)}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <Link
+            href="/"
+            className="inline-flex h-13 flex-1 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-6 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50"
+          >
+            回到首頁
+          </Link>
+          <Link
+            href="/subscribe"
+            className="inline-flex h-13 flex-1 items-center justify-center rounded-full bg-[#6351dc] px-6 text-sm font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4]"
+          >
+            查看其他方案
+          </Link>
+        </div>
       </div>
     );
   }
