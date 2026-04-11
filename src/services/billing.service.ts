@@ -153,12 +153,18 @@ export async function processSubscriptionForBilling(
     const order = await repo.createOrderWithItems({
       subscription_cycle_id: cycle.id,
       user_id: ctx.user_id,
+      recipient_name: null,
+      recipient_phone: null,
+      recipient_email: null,
+      shipping_address: null,
       lines,
       subtotal_cents: subtotal,
       credit_applied_cents: creditApplied,
       total_cents: total,
       currency: ctx.plan.currency,
       subscription_id: subscriptionId,
+      billing_period_start: cycle.period_start,
+      billing_period_end: cycle.period_end,
     });
 
     try {

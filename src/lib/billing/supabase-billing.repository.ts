@@ -67,6 +67,13 @@ type AddonRow = {
   updated_at: string;
 };
 
+type UserSnapshotRow = {
+  display_name: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+};
+
 function mapSubscription(r: SubRow): Subscription {
   return {
     id: r.id,
@@ -330,6 +337,14 @@ export class SupabaseBillingRepository implements BillingRepository {
 
   async createOrderWithItems(input: CreateOrderWithItemsInput): Promise<Order> {
     const t = nowIso();
+    const isPaid = input.total_cents <= 0;
+    const { data: userRow, error: userError } = await this.client
+      .from("users")
+      .select("display_name, email, phone, address")
+      .eq("id", input.user_id)
+      .maybeSingle();
+    if (userError) throw new Error(userError.message);
+    const user = (userRow as UserSnapshotRow | null) ?? null;
     const metadata = {
       lines: input.lines,
       subscription_id: input.subscription_id,
@@ -340,12 +355,24 @@ export class SupabaseBillingRepository implements BillingRepository {
       .from("orders")
       .insert({
         subscription_cycle_id: input.subscription_cycle_id,
+        subscription_id: input.subscription_id,
         user_id: input.user_id,
-        status: "draft",
+        status: isPaid ? "paid" : "draft",
+        order_status: isPaid ? "processing" : "pending_payment",
+        payment_status: isPaid ? "paid" : "unpaid",
+        fulfillment_status: "unfulfilled",
+        payment_amount_cents: input.total_cents,
         subtotal_cents: input.subtotal_cents,
         credit_applied_cents: input.credit_applied_cents,
         total_cents: input.total_cents,
         currency: input.currency,
+        recipient_name: input.recipient_name ?? user?.display_name ?? null,
+        recipient_phone: input.recipient_phone ?? user?.phone ?? null,
+        recipient_email: input.recipient_email ?? user?.email ?? null,
+        shipping_address: input.shipping_address ?? user?.address ?? null,
+        billing_period_start: input.billing_period_start,
+        billing_period_end: input.billing_period_end,
+        paid_at: isPaid ? t : null,
         metadata,
         created_at: t,
         updated_at: t,
@@ -377,17 +404,51 @@ export class SupabaseBillingRepository implements BillingRepository {
     return {
       id: o.id as string,
       subscription_cycle_id: o.subscription_cycle_id as string,
+      subscription_id: (o.subscription_id as string | null) ?? null,
       user_id: o.user_id as string,
       status: o.status as Order["status"],
+      order_status: (o.order_status as Order["order_status"]) ?? (isPaid ? "processing" : "pending_payment"),
+      payment_status: (o.payment_status as Order["payment_status"]) ?? (isPaid ? "paid" : "unpaid"),
+      fulfillment_status: (o.fulfillment_status as Order["fulfillment_status"]) ?? "unfulfilled",
       subtotal_cents: o.subtotal_cents as number,
       credit_applied_cents: o.credit_applied_cents as number,
       total_cents: o.total_cents as number,
+      payment_amount_cents: (o.payment_amount_cents as number) ?? (o.total_cents as number),
+      refunded_amount_cents: (o.refunded_amount_cents as number) ?? 0,
       currency: o.currency as string,
+      payment_method: (o.payment_method as string | null) ?? null,
+      payment_provider: (o.payment_provider as string | null) ?? null,
+      merchant_trade_no: (o.merchant_trade_no as string | null) ?? null,
+      provider_trade_no: (o.provider_trade_no as string | null) ?? null,
+      payment_requested_at: (o.payment_requested_at as string | null) ?? null,
+      paid_at: (o.paid_at as string | null) ?? null,
+      payment_failed_at: (o.payment_failed_at as string | null) ?? null,
+      payment_failure_reason: (o.payment_failure_reason as string | null) ?? null,
+      refunded_at: (o.refunded_at as string | null) ?? null,
+      shipping_carrier: (o.shipping_carrier as string | null) ?? null,
+      shipping_method: (o.shipping_method as string | null) ?? null,
+      shipment_no: (o.shipment_no as string | null) ?? null,
       metadata: (o.metadata as Record<string, unknown>) ?? {},
+      billing_period_start: (o.billing_period_start as string | null) ?? null,
+      billing_period_end: (o.billing_period_end as string | null) ?? null,
+      recipient_name: (o.recipient_name as string | null) ?? null,
+      recipient_phone: (o.recipient_phone as string | null) ?? null,
+      recipient_email: (o.recipient_email as string | null) ?? null,
+      shipping_address: (o.shipping_address as string | null) ?? null,
+      cvs_store_id: (o.cvs_store_id as string | null) ?? null,
+      cvs_store_name: (o.cvs_store_name as string | null) ?? null,
+      cvs_store_address: (o.cvs_store_address as string | null) ?? null,
+      provider_callback_at: (o.provider_callback_at as string | null) ?? null,
+      provider_callback_status: (o.provider_callback_status as string | null) ?? null,
+      payment_attempt_count: (o.payment_attempt_count as number) ?? 0,
+      last_payment_attempt_at: (o.last_payment_attempt_at as string | null) ?? null,
       created_at: o.created_at as string,
       updated_at: o.updated_at as string,
       shipped_at: (o.shipped_at as string | null) ?? null,
       tracking_number: (o.tracking_number as string | null) ?? null,
+      delivered_at: (o.delivered_at as string | null) ?? null,
+      return_requested_at: (o.return_requested_at as string | null) ?? null,
+      returned_at: (o.returned_at as string | null) ?? null,
     };
   }
 

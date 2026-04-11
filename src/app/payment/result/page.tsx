@@ -13,7 +13,8 @@ export default async function PaymentResultPage({
   const orderId = params?.orderId?.trim();
   const order = orderId ? await getOrderById(orderId) : null;
   const lines = order ? getOrderLineSnapshots(order) : [];
-  const isPaid = order?.status === "paid" || order?.status === "fulfilled";
+  const isPaid = order?.payment_status === "paid";
+  const isFailed = order?.payment_status === "failed";
   const ecpay = order?.metadata?.ecpay && typeof order.metadata.ecpay === "object"
     ? (order.metadata.ecpay as Record<string, unknown>)
     : null;
@@ -29,12 +30,16 @@ export default async function PaymentResultPage({
           <p className="mt-3 max-w-2xl text-base leading-8 text-zinc-500">
             {isPaid
               ? "我們已收到你的付款，後續會依照訂閱流程安排出貨與通知，也會持續寄送每期確認提醒。"
+              : isFailed
+                ? "這筆付款尚未完成，你可以重新前往綠界付款，或稍後再次確認付款結果。"
               : "如果你剛完成付款，系統可能還需要幾秒鐘同步狀態；稍後重新整理或再次回到此頁即可確認。"}
           </p>
 
           <div className="mt-6 inline-flex items-center gap-3 rounded-full bg-white/80 px-5 py-3 shadow-sm">
-            <span className={`inline-block h-3 w-3 rounded-full ${isPaid ? "bg-emerald-500" : "bg-amber-500"}`} />
-            <span className="text-sm font-semibold text-zinc-700">{isPaid ? "已付款" : order ? "待付款 / 同步中" : "查無訂單"}</span>
+            <span className={`inline-block h-3 w-3 rounded-full ${isPaid ? "bg-emerald-500" : isFailed ? "bg-rose-500" : "bg-amber-500"}`} />
+            <span className="text-sm font-semibold text-zinc-700">
+              {isPaid ? "已付款" : isFailed ? "付款失敗" : order ? "待付款 / 同步中" : "查無訂單"}
+            </span>
           </div>
         </div>
 
@@ -61,19 +66,29 @@ export default async function PaymentResultPage({
             <div className="rounded-[24px] border border-[#eee5da] px-5 py-5">
               <div className="flex items-center justify-between gap-4 border-b border-[#eee5da] pb-3">
                 <span className="text-sm font-semibold text-zinc-500">金流狀態</span>
-                <span className="text-sm font-bold text-zinc-900">{isPaid ? "付款成功" : order ? "待付款" : "—"}</span>
+                <span className="text-sm font-bold text-zinc-900">
+                  {isPaid ? "付款成功" : isFailed ? "付款失敗" : order ? "待付款" : "—"}
+                </span>
               </div>
               <div className="mt-3 flex items-center justify-between gap-4">
                 <span className="text-sm font-semibold text-zinc-500">綠界交易編號</span>
                 <span className="font-mono text-sm font-bold text-zinc-900">
-                  {typeof ecpay?.trade_no === "string" && ecpay.trade_no ? ecpay.trade_no : "—"}
+                  {order?.provider_trade_no ?? (typeof ecpay?.trade_no === "string" && ecpay.trade_no ? ecpay.trade_no : "—")}
                 </span>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-4">
+                <span className="text-sm font-semibold text-zinc-500">商店交易編號</span>
+                <span className="font-mono text-sm font-bold text-zinc-900">{order?.merchant_trade_no ?? "—"}</span>
               </div>
               <div className="mt-3 flex items-center justify-between gap-4">
                 <span className="text-sm font-semibold text-zinc-500">付款時間</span>
                 <span className="text-sm font-bold text-zinc-900">
-                  {typeof ecpay?.payment_date === "string" && ecpay.payment_date ? ecpay.payment_date : "—"}
+                  {order?.paid_at ? formatDateTime(order.paid_at) : typeof ecpay?.payment_date === "string" && ecpay.payment_date ? ecpay.payment_date : "—"}
                 </span>
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-4">
+                <span className="text-sm font-semibold text-zinc-500">回調狀態</span>
+                <span className="text-sm font-bold text-zinc-900">{order?.provider_callback_status ?? "—"}</span>
               </div>
             </div>
 
@@ -99,11 +114,17 @@ export default async function PaymentResultPage({
             <div className="rounded-[24px] bg-[#f6f1ff] px-5 py-5">
               <p className="text-xs font-semibold tracking-[0.16em] text-[#7568c7]">NEXT STEP</p>
               <p className="mt-3 text-lg font-bold text-zinc-900">
-                {isPaid ? "我們會依訂閱流程安排後續出貨" : "完成付款後，系統將自動更新訂單狀態"}
+                {isPaid
+                  ? "我們會依訂閱流程安排後續出貨"
+                  : isFailed
+                    ? "付款尚未完成，可以重新發起付款"
+                    : "完成付款後，系統將自動更新訂單狀態"}
               </p>
               <p className="mt-2 text-sm leading-7 text-zinc-600">
                 {isPaid
                   ? "後續若有每期確認、出貨或方案異動通知，都會寄到你的會員信箱。"
+                  : isFailed
+                    ? "若剛剛在綠界操作失敗，重新發起付款會沿用同一筆訂單，不需要重新訂閱。"
                   : "若付款頁已完成，但這裡還沒更新，可以稍後重新整理，或再次點擊付款按鈕回到綠界確認。"}
               </p>
             </div>

@@ -10,6 +10,26 @@ export type SubscriptionCycleStatus =
   | "skipped";
 
 export type OrderStatus = "draft" | "paid" | "fulfilled" | "cancelled";
+export type OrderOperationalStatus =
+  | "pending_payment"
+  | "paid"
+  | "processing"
+  | "completed"
+  | "cancelled"
+  | "refunded";
+export type PaymentStatus =
+  | "unpaid"
+  | "pending"
+  | "paid"
+  | "failed"
+  | "refunded"
+  | "partially_refunded";
+export type FulfillmentStatus =
+  | "unfulfilled"
+  | "packing"
+  | "shipped"
+  | "delivered"
+  | "returned";
 
 export type ProductType = "subscription_box" | "addon" | "digital";
 
@@ -143,19 +163,53 @@ export interface OrderLineSnapshot {
 export interface Order {
   id: string;
   subscription_cycle_id: string;
+  subscription_id: string | null;
   user_id: string;
   status: OrderStatus;
+  order_status: OrderOperationalStatus;
+  payment_status: PaymentStatus;
+  fulfillment_status: FulfillmentStatus;
   subtotal_cents: number;
   credit_applied_cents: number;
   total_cents: number;
+  payment_amount_cents: number;
+  refunded_amount_cents: number;
   currency: string;
+  payment_method: string | null;
+  payment_provider: string | null;
+  merchant_trade_no: string | null;
+  provider_trade_no: string | null;
+  payment_requested_at: string | null;
+  paid_at: string | null;
+  payment_failed_at: string | null;
+  payment_failure_reason: string | null;
+  refunded_at: string | null;
+  shipping_carrier: string | null;
+  shipping_method: string | null;
+  shipment_no: string | null;
   /** Engine stores `lines` (and optional extras) — see `OrderLineSnapshot`. */
   metadata: Record<string, unknown>;
+  billing_period_start: string | null;
+  billing_period_end: string | null;
+  recipient_name: string | null;
+  recipient_phone: string | null;
+  recipient_email: string | null;
+  shipping_address: string | null;
+  cvs_store_id: string | null;
+  cvs_store_name: string | null;
+  cvs_store_address: string | null;
+  provider_callback_at: string | null;
+  provider_callback_status: string | null;
+  payment_attempt_count: number;
+  last_payment_attempt_at: string | null;
   created_at: string;
   updated_at: string;
   /** Admin / fulfillment — null until shipped */
   shipped_at: string | null;
   tracking_number: string | null;
+  delivered_at: string | null;
+  return_requested_at: string | null;
+  returned_at: string | null;
 }
 
 export function getOrderLineSnapshots(order: Order): OrderLineSnapshot[] {

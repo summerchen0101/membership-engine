@@ -10,13 +10,46 @@ import { getOrderLineSnapshots, type Order } from "@/types/database";
 
 type OrderRow = {
   id: string;
+  subscription_id?: string | null;
   user_id: string;
   status: Order["status"];
+  order_status?: Order["order_status"];
+  payment_status?: Order["payment_status"];
+  fulfillment_status?: Order["fulfillment_status"];
+  subtotal_cents?: number;
+  credit_applied_cents?: number;
   total_cents: number;
+  payment_amount_cents?: number;
+  refunded_amount_cents?: number;
   currency: string;
+  payment_method?: string | null;
+  payment_provider?: string | null;
+  merchant_trade_no?: string | null;
+  provider_trade_no?: string | null;
+  payment_requested_at?: string | null;
+  paid_at?: string | null;
+  payment_failed_at?: string | null;
+  payment_failure_reason?: string | null;
+  refunded_at?: string | null;
+  shipping_carrier?: string | null;
+  shipping_method?: string | null;
+  shipment_no?: string | null;
+  recipient_name?: string | null;
+  recipient_phone?: string | null;
+  recipient_email?: string | null;
+  shipping_address?: string | null;
+  provider_callback_at?: string | null;
+  provider_callback_status?: string | null;
+  payment_attempt_count?: number;
+  last_payment_attempt_at?: string | null;
+  billing_period_start?: string | null;
+  billing_period_end?: string | null;
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
+  delivered_at?: string | null;
+  return_requested_at?: string | null;
+  returned_at?: string | null;
 };
 
 export async function getOrderById(orderId: string): Promise<Order | null> {
@@ -28,17 +61,51 @@ export async function getOrderById(orderId: string): Promise<Order | null> {
   return {
     id: row.id,
     subscription_cycle_id: (data.subscription_cycle_id as string) ?? "",
+    subscription_id: row.subscription_id ?? null,
     user_id: row.user_id,
     status: row.status,
-    subtotal_cents: data.subtotal_cents as number,
-    credit_applied_cents: data.credit_applied_cents as number,
+    order_status: row.order_status ?? "pending_payment",
+    payment_status: row.payment_status ?? "unpaid",
+    fulfillment_status: row.fulfillment_status ?? "unfulfilled",
+    subtotal_cents: row.subtotal_cents ?? 0,
+    credit_applied_cents: row.credit_applied_cents ?? 0,
     total_cents: row.total_cents,
+    payment_amount_cents: row.payment_amount_cents ?? row.total_cents,
+    refunded_amount_cents: row.refunded_amount_cents ?? 0,
     currency: row.currency,
+    payment_method: row.payment_method ?? null,
+    payment_provider: row.payment_provider ?? null,
+    merchant_trade_no: row.merchant_trade_no ?? null,
+    provider_trade_no: row.provider_trade_no ?? null,
+    payment_requested_at: row.payment_requested_at ?? null,
+    paid_at: row.paid_at ?? null,
+    payment_failed_at: row.payment_failed_at ?? null,
+    payment_failure_reason: row.payment_failure_reason ?? null,
+    refunded_at: row.refunded_at ?? null,
+    shipping_carrier: row.shipping_carrier ?? null,
+    shipping_method: row.shipping_method ?? null,
+    shipment_no: row.shipment_no ?? null,
     metadata: row.metadata ?? {},
+    billing_period_start: row.billing_period_start ?? null,
+    billing_period_end: row.billing_period_end ?? null,
+    recipient_name: row.recipient_name ?? null,
+    recipient_phone: row.recipient_phone ?? null,
+    recipient_email: row.recipient_email ?? null,
+    shipping_address: row.shipping_address ?? null,
+    cvs_store_id: (data.cvs_store_id as string | null) ?? null,
+    cvs_store_name: (data.cvs_store_name as string | null) ?? null,
+    cvs_store_address: (data.cvs_store_address as string | null) ?? null,
+    provider_callback_at: row.provider_callback_at ?? null,
+    provider_callback_status: row.provider_callback_status ?? null,
+    payment_attempt_count: row.payment_attempt_count ?? 0,
+    last_payment_attempt_at: row.last_payment_attempt_at ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
     shipped_at: (data.shipped_at as string | null) ?? null,
     tracking_number: (data.tracking_number as string | null) ?? null,
+    delivered_at: row.delivered_at ?? null,
+    return_requested_at: row.return_requested_at ?? null,
+    returned_at: row.returned_at ?? null,
   };
 }
 
@@ -63,11 +130,12 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
   const supabase = createServiceRoleClient();
   const config = getEcpayConfig();
   const existingMerchantTradeNo =
-    typeof order.metadata?.ecpay === "object" &&
+    order.merchant_trade_no ??
+    (typeof order.metadata?.ecpay === "object" &&
     order.metadata.ecpay &&
     typeof (order.metadata.ecpay as Record<string, unknown>).merchant_trade_no === "string"
       ? ((order.metadata.ecpay as Record<string, unknown>).merchant_trade_no as string)
-      : null;
+      : null);
   const merchantTradeNo = existingMerchantTradeNo ?? generateMerchantTradeNo();
   const totalAmount = Math.max(1, Math.round(order.total_cents / 100)).toString();
 
@@ -88,22 +156,34 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
   };
   fields.CheckMacValue = generateEcpayCheckMacValue(fields);
 
-  if (!existingMerchantTradeNo) {
-    const nextMetadata = {
-      ...(order.metadata ?? {}),
-      ecpay: {
-        merchant_trade_no: merchantTradeNo,
-        last_checkout_at: new Date().toISOString(),
-      },
-    };
-    const { error } = await supabase
-      .from("orders")
-      .update({ metadata: nextMetadata, updated_at: new Date().toISOString() })
-      .eq("id", order.id);
-    if (error) throw new Error(error.message);
-    order.metadata = nextMetadata;
-    order.updated_at = new Date().toISOString();
-  }
+  const requestAt = new Date().toISOString();
+  const nextMetadata = {
+    ...(order.metadata ?? {}),
+    ecpay: {
+      ...(typeof order.metadata?.ecpay === "object" && order.metadata.ecpay
+        ? (order.metadata.ecpay as Record<string, unknown>)
+        : {}),
+      merchant_trade_no: merchantTradeNo,
+      last_checkout_at: requestAt,
+    },
+  };
+  const { error } = await supabase
+    .from("orders")
+    .update({
+      metadata: nextMetadata,
+      payment_method: "ecpay",
+      payment_provider: "ecpay",
+      merchant_trade_no: merchantTradeNo,
+      payment_requested_at: requestAt,
+      provider_callback_status: "pending",
+      payment_attempt_count: (order.payment_attempt_count ?? 0) + 1,
+      last_payment_attempt_at: requestAt,
+      updated_at: requestAt,
+    })
+    .eq("id", order.id);
+  if (error) throw new Error(error.message);
+  order.metadata = nextMetadata;
+  order.updated_at = requestAt;
 
   return { actionUrl: config.actionUrl, fields, order };
 }
@@ -142,6 +222,58 @@ export async function markOrderPaidFromEcpay(payload: Record<string, string>): P
     .from("orders")
     .update({
       status: "paid",
+      order_status: "processing",
+      payment_status: "paid",
+      payment_method: "ecpay",
+      payment_provider: "ecpay",
+      merchant_trade_no: payload.MerchantTradeNo ?? order.merchant_trade_no ?? null,
+      provider_trade_no: payload.TradeNo ?? null,
+      paid_at: new Date().toISOString(),
+      provider_callback_at: new Date().toISOString(),
+      provider_callback_status: payload.RtnMsg ?? "1|OK",
+      metadata: nextMetadata,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", order.id);
+  if (error) throw new Error(error.message);
+}
+
+export async function markOrderPaymentFailedFromEcpay(payload: Record<string, string>): Promise<void> {
+  const orderId = payload.CustomField1;
+  if (!orderId) throw new Error("ECPAY_ORDER_ID_MISSING");
+
+  const order = await getOrderById(orderId);
+  if (!order) throw new Error("ORDER_NOT_FOUND");
+  if (order.payment_status === "paid") return;
+
+  const nextMetadata = {
+    ...(order.metadata ?? {}),
+    ecpay: {
+      ...(typeof order.metadata?.ecpay === "object" && order.metadata.ecpay ? (order.metadata.ecpay as Record<string, unknown>) : {}),
+      merchant_trade_no: payload.MerchantTradeNo ?? order.merchant_trade_no ?? null,
+      trade_no: payload.TradeNo ?? null,
+      rtn_code: payload.RtnCode ?? null,
+      rtn_msg: payload.RtnMsg ?? null,
+      payment_date: payload.PaymentDate ?? null,
+      callback_payload: payload,
+      failed_at: new Date().toISOString(),
+    },
+  };
+
+  const supabase = createServiceRoleClient();
+  const { error } = await supabase
+    .from("orders")
+    .update({
+      order_status: "pending_payment",
+      payment_status: "failed",
+      payment_method: "ecpay",
+      payment_provider: "ecpay",
+      merchant_trade_no: payload.MerchantTradeNo ?? order.merchant_trade_no ?? null,
+      provider_trade_no: payload.TradeNo ?? order.provider_trade_no ?? null,
+      payment_failed_at: new Date().toISOString(),
+      payment_failure_reason: payload.RtnMsg ?? "付款失敗",
+      provider_callback_at: new Date().toISOString(),
+      provider_callback_status: payload.RtnMsg ?? payload.RtnCode ?? "failed",
       metadata: nextMetadata,
       updated_at: new Date().toISOString(),
     })

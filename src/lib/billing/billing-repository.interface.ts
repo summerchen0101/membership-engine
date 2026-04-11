@@ -24,12 +24,18 @@ export interface CreateCycleInput {
 export interface CreateOrderWithItemsInput {
   subscription_cycle_id: string;
   user_id: string;
+  recipient_name?: string | null;
+  recipient_phone?: string | null;
+  recipient_email?: string | null;
+  shipping_address?: string | null;
   lines: OrderLineSnapshot[];
   subtotal_cents: number;
   credit_applied_cents: number;
   total_cents: number;
   currency: string;
   subscription_id: string;
+  billing_period_start: string;
+  billing_period_end: string;
 }
 
 export interface AdvanceSubscriptionBillingInput {

@@ -45,8 +45,12 @@ export interface AdminOrderRow {
   total_cents: number;
   currency: string;
   status: Order["status"];
+  order_status: Order["order_status"];
+  payment_status: Order["payment_status"];
+  fulfillment_status: Order["fulfillment_status"];
   created_at: string;
   shipped_at: string | null;
+  paid_at: string | null;
   tracking_number: string | null;
 }
 
@@ -54,6 +58,35 @@ export interface AdminOrderDetail extends AdminOrderRow {
   user: Pick<User, "id" | "display_name" | "email" | "phone" | "address">;
   subtotal_cents: number;
   credit_applied_cents: number;
+  payment_amount_cents: number;
+  refunded_amount_cents: number;
+  payment_method: string | null;
+  payment_provider: string | null;
+  merchant_trade_no: string | null;
+  provider_trade_no: string | null;
+  payment_requested_at: string | null;
+  payment_failed_at: string | null;
+  payment_failure_reason: string | null;
+  refunded_at: string | null;
+  shipping_carrier: string | null;
+  shipping_method: string | null;
+  shipment_no: string | null;
+  delivered_at: string | null;
+  return_requested_at: string | null;
+  returned_at: string | null;
+  recipient_name: string | null;
+  recipient_phone: string | null;
+  recipient_email: string | null;
+  shipping_address: string | null;
+  cvs_store_id: string | null;
+  cvs_store_name: string | null;
+  cvs_store_address: string | null;
+  provider_callback_at: string | null;
+  provider_callback_status: string | null;
+  payment_attempt_count: number;
+  last_payment_attempt_at: string | null;
+  billing_period_start: string | null;
+  billing_period_end: string | null;
   lines: OrderLineSnapshot[];
   addon_lines: OrderLineSnapshot[];
 }

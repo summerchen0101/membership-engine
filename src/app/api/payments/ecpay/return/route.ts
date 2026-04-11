@@ -1,5 +1,5 @@
 import { verifyEcpayCheckMacValue } from "@/lib/ecpay";
-import { markOrderPaidFromEcpay } from "@/lib/payments";
+import { markOrderPaidFromEcpay, markOrderPaymentFailedFromEcpay } from "@/lib/payments";
 import { NextResponse } from "next/server";
 
 export async function POST(req: Request) {
@@ -14,6 +14,8 @@ export async function POST(req: Request) {
 
   if (payload.RtnCode === "1") {
     await markOrderPaidFromEcpay(payload);
+  } else {
+    await markOrderPaymentFailedFromEcpay(payload);
   }
 
   return new NextResponse("1|OK", {

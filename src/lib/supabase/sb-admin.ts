@@ -206,7 +206,7 @@ export async function sbAdminListOrders(): Promise<AdminOrderRow[]> {
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from("orders")
-    .select("id, total_cents, currency, status, created_at, shipped_at, tracking_number, users (display_name, email)")
+    .select("id, total_cents, currency, status, order_status, payment_status, fulfillment_status, created_at, shipped_at, paid_at, tracking_number, users (display_name, email)")
     .order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []).map((row) => {
@@ -218,8 +218,12 @@ export async function sbAdminListOrders(): Promise<AdminOrderRow[]> {
       total_cents: r.total_cents as number,
       currency: r.currency as string,
       status: r.status as AdminOrderRow["status"],
+      order_status: (r.order_status as AdminOrderRow["order_status"]) ?? "pending_payment",
+      payment_status: (r.payment_status as AdminOrderRow["payment_status"]) ?? "unpaid",
+      fulfillment_status: (r.fulfillment_status as AdminOrderRow["fulfillment_status"]) ?? "unfulfilled",
       created_at: r.created_at as string,
       shipped_at: (r.shipped_at as string | null) ?? null,
+      paid_at: (r.paid_at as string | null) ?? null,
       tracking_number: (r.tracking_number as string | null) ?? null,
     };
   });
@@ -256,8 +260,12 @@ export async function sbAdminGetOrder(id: string): Promise<AdminOrderDetail | nu
     total_cents: o.total_cents,
     currency: o.currency,
     status: o.status,
+    order_status: o.order_status,
+    payment_status: o.payment_status,
+    fulfillment_status: o.fulfillment_status,
     created_at: o.created_at,
     shipped_at: o.shipped_at,
+    paid_at: o.paid_at,
     tracking_number: o.tracking_number,
   };
   return {
@@ -271,6 +279,35 @@ export async function sbAdminGetOrder(id: string): Promise<AdminOrderDetail | nu
     },
     subtotal_cents: o.subtotal_cents,
     credit_applied_cents: o.credit_applied_cents,
+    payment_amount_cents: o.payment_amount_cents,
+    refunded_amount_cents: o.refunded_amount_cents,
+    payment_method: o.payment_method,
+    payment_provider: o.payment_provider,
+    merchant_trade_no: o.merchant_trade_no,
+    provider_trade_no: o.provider_trade_no,
+    payment_requested_at: o.payment_requested_at,
+    payment_failed_at: o.payment_failed_at,
+    payment_failure_reason: o.payment_failure_reason,
+    refunded_at: o.refunded_at,
+    shipping_carrier: o.shipping_carrier,
+    shipping_method: o.shipping_method,
+    shipment_no: o.shipment_no,
+    delivered_at: o.delivered_at,
+    return_requested_at: o.return_requested_at,
+    returned_at: o.returned_at,
+    recipient_name: o.recipient_name,
+    recipient_phone: o.recipient_phone,
+    recipient_email: o.recipient_email,
+    shipping_address: o.shipping_address,
+    cvs_store_id: o.cvs_store_id,
+    cvs_store_name: o.cvs_store_name,
+    cvs_store_address: o.cvs_store_address,
+    provider_callback_at: o.provider_callback_at,
+    provider_callback_status: o.provider_callback_status,
+    payment_attempt_count: o.payment_attempt_count,
+    last_payment_attempt_at: o.last_payment_attempt_at,
+    billing_period_start: o.billing_period_start,
+    billing_period_end: o.billing_period_end,
     lines,
     addon_lines,
   };
@@ -280,10 +317,10 @@ export async function sbAdminListPendingShipments(): Promise<AdminShipmentRow[]>
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from("orders")
-    .select("id, total_cents, currency, status, created_at, shipped_at, tracking_number, users (display_name, email)")
+    .select("id, total_cents, currency, status, order_status, payment_status, fulfillment_status, created_at, shipped_at, paid_at, tracking_number, users (display_name, email)")
     .is("shipped_at", null)
-    .not("status", "eq", "cancelled")
-    .not("status", "eq", "fulfilled")
+    .eq("payment_status", "paid")
+    .in("fulfillment_status", ["unfulfilled", "packing"])
     .order("created_at", { ascending: true });
   if (error) throw new Error(error.message);
   return (data ?? []).map((row) => {
@@ -295,8 +332,12 @@ export async function sbAdminListPendingShipments(): Promise<AdminShipmentRow[]>
       total_cents: r.total_cents as number,
       currency: r.currency as string,
       status: r.status as AdminShipmentRow["status"],
+      order_status: (r.order_status as AdminShipmentRow["order_status"]) ?? "processing",
+      payment_status: (r.payment_status as AdminShipmentRow["payment_status"]) ?? "paid",
+      fulfillment_status: (r.fulfillment_status as AdminShipmentRow["fulfillment_status"]) ?? "unfulfilled",
       created_at: r.created_at as string,
       shipped_at: (r.shipped_at as string | null) ?? null,
+      paid_at: (r.paid_at as string | null) ?? null,
       tracking_number: (r.tracking_number as string | null) ?? null,
     };
   });
@@ -313,6 +354,8 @@ export async function sbAdminMarkShipped(orderId: string, trackingNumber: string
       shipped_at: t,
       tracking_number: trackingNumber.trim() || null,
       status: "fulfilled",
+      order_status: "completed",
+      fulfillment_status: "shipped",
       updated_at: t,
     })
     .eq("id", orderId)

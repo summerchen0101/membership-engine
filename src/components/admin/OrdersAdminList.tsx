@@ -2,8 +2,11 @@
 
 import { AdminListToolbar } from "@/components/admin/AdminListToolbar";
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
+import {
+  fulfillmentStatusLabel,
+  paymentStatusLabel,
+} from "@/lib/admin-ui-labels";
 import { formatMoney } from "@/lib/format-money";
-import { orderStatusLabel } from "@/lib/admin-ui-labels";
 import { formatDateYmd } from "@/lib/date-display";
 import type { AdminOrderRow } from "@/types/admin";
 import Link from "next/link";
@@ -21,7 +24,8 @@ export function OrdersAdminList({ rows: initialRows }: Props) {
       (r) =>
         r.user_display.toLowerCase().includes(q) ||
         r.id.toLowerCase().includes(q) ||
-        orderStatusLabel(r.status).toLowerCase().includes(q),
+        paymentStatusLabel(r.payment_status).toLowerCase().includes(q) ||
+        fulfillmentStatusLabel(r.fulfillment_status).toLowerCase().includes(q),
     );
   }, [initialRows, search]);
 
@@ -38,14 +42,15 @@ export function OrdersAdminList({ rows: initialRows }: Props) {
             <AdminTh>訂單</AdminTh>
             <AdminTh>會員</AdminTh>
             <AdminTh>金額</AdminTh>
-            <AdminTh>狀態</AdminTh>
-            <AdminTh>建立時間</AdminTh>
+            <AdminTh>金流狀態</AdminTh>
+            <AdminTh>物流狀態</AdminTh>
+            <AdminTh>建立日</AdminTh>
           </tr>
         </thead>
         <tbody>
           {filtered.length === 0 ? (
             <tr>
-              <AdminTd colSpan={5} className="text-zinc-500">
+              <AdminTd colSpan={6} className="text-zinc-500">
                 {initialRows.length === 0 ? "尚無訂單" : "沒有符合搜尋的項目"}
               </AdminTd>
             </tr>
@@ -60,8 +65,13 @@ export function OrdersAdminList({ rows: initialRows }: Props) {
                 <AdminTd>{r.user_display}</AdminTd>
                 <AdminTd className="font-medium">{formatMoney(r.total_cents, r.currency)}</AdminTd>
                 <AdminTd>
-                  <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium">
-                    {orderStatusLabel(r.status)}
+                  <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                    {paymentStatusLabel(r.payment_status)}
+                  </span>
+                </AdminTd>
+                <AdminTd>
+                  <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700">
+                    {fulfillmentStatusLabel(r.fulfillment_status)}
                   </span>
                 </AdminTd>
                 <AdminTd className="font-mono text-xs text-zinc-600">{formatDateYmd(r.created_at)}</AdminTd>

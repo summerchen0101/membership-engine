@@ -18,6 +18,32 @@ const ORDER_STATUS: Record<string, string> = {
   cancelled: "已取消",
 };
 
+const ORDER_OPERATIONAL_STATUS: Record<string, string> = {
+  pending_payment: "待付款",
+  paid: "已付款",
+  processing: "處理中",
+  completed: "已完成",
+  cancelled: "已取消",
+  refunded: "已退款",
+};
+
+const PAYMENT_STATUS: Record<string, string> = {
+  unpaid: "未付款",
+  pending: "付款處理中",
+  paid: "已付款",
+  failed: "付款失敗",
+  refunded: "已退款",
+  partially_refunded: "部分退款",
+};
+
+const FULFILLMENT_STATUS: Record<string, string> = {
+  unfulfilled: "未出貨",
+  packing: "備貨中",
+  shipped: "已出貨",
+  delivered: "已送達",
+  returned: "已退回",
+};
+
 /** 帳務週期狀態 */
 const CYCLE_STATUS: Record<string, string> = {
   pending: "待確認",
@@ -33,6 +59,18 @@ export function subscriptionStatusLabel(status: string): string {
 
 export function orderStatusLabel(status: string): string {
   return ORDER_STATUS[status] ?? status;
+}
+
+export function orderOperationalStatusLabel(status: string): string {
+  return ORDER_OPERATIONAL_STATUS[status] ?? status;
+}
+
+export function paymentStatusLabel(status: string): string {
+  return PAYMENT_STATUS[status] ?? status;
+}
+
+export function fulfillmentStatusLabel(status: string): string {
+  return FULFILLMENT_STATUS[status] ?? status;
 }
 
 export function cycleStatusLabel(status: string): string {
