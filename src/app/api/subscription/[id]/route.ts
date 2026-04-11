@@ -1,4 +1,5 @@
 import { DEMO_SUBSCRIPTION_ID } from "@/lib/demo";
+import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
 import { getSubscriptionDetail } from "@/services/subscription.service";
 import type { GetSubscriptionResponse } from "@/types/api";
 import { NextResponse } from "next/server";
@@ -10,7 +11,7 @@ export async function GET(_req: Request, ctx: Params) {
   const resolvedId = id === "demo" ? DEMO_SUBSCRIPTION_ID : id;
 
   try {
-    const detail = getSubscriptionDetail(resolvedId);
+    const detail = await getSubscriptionDetail(resolvedId);
     if (!detail) {
       return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
     }
@@ -19,10 +20,7 @@ export async function GET(_req: Request, ctx: Params) {
   } catch (e) {
     const msg = e instanceof Error ? e.message : "UNKNOWN";
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json(
-        { error: "Set USE_MOCK_DB=true or implement Supabase adapter" },
-        { status: 501 },
-      );
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

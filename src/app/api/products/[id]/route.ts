@@ -1,3 +1,4 @@
+import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
 import { updateProduct } from "@/services/products.service";
 import type { PutProductBody } from "@/types/api";
 import { NextResponse } from "next/server";
@@ -25,7 +26,7 @@ export async function PUT(req: Request, ctx: Params) {
   }
 
   try {
-    const product = updateProduct(id, {
+    const product = await updateProduct(id, {
       name: body.name,
       price_cents: body.price !== undefined ? Math.floor(body.price) : undefined,
       addon_price_cents:
@@ -42,7 +43,7 @@ export async function PUT(req: Request, ctx: Params) {
       return NextResponse.json({ error: msg }, { status: 400 });
     }
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json({ error: msg }, { status: 501 });
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

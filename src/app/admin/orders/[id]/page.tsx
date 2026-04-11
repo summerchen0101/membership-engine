@@ -7,9 +7,9 @@ type PageProps = { params: Promise<{ id: string }> };
 
 export default async function AdminOrderDetailPage({ params }: PageProps) {
   const { id } = await params;
-  let order: ReturnType<typeof adminGetOrder> = null;
+  let order: Awaited<ReturnType<typeof adminGetOrder>> = null;
   try {
-    order = adminGetOrder(id);
+    order = await adminGetOrder(id);
   } catch {
     notFound();
   }

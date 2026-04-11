@@ -1,3 +1,4 @@
+import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
 import { adminUpdateProduct } from "@/services/admin.service";
 import type { PatchAdminProductBody } from "@/types/admin";
 import { NextResponse } from "next/server";
@@ -34,7 +35,7 @@ export async function PATCH(req: Request, ctx: Params) {
   }
 
   try {
-    const product = adminUpdateProduct(id, {
+    const product = await adminUpdateProduct(id, {
       is_addon_allowed: body.is_addon_allowed,
       price_cents: body.price_cents,
       addon_price_cents: body.addon_price_cents,
@@ -49,7 +50,7 @@ export async function PATCH(req: Request, ctx: Params) {
       return NextResponse.json({ error: msg }, { status: 400 });
     }
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json({ error: msg }, { status: 501 });
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

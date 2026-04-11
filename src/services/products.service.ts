@@ -1,22 +1,24 @@
 import { isMockDb } from "@/lib/env";
 import { getMockStore } from "@/lib/mock-store";
+import {
+  sbCreateProduct,
+  sbListAddonProducts,
+  sbListPublicProducts,
+  sbUpdateProduct,
+} from "@/lib/supabase/sb-catalog";
 import type { Product } from "@/types/database";
 
-/** Active catalog with category join (sorted). */
-export function listPublicProducts(): Product[] {
-  if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  return getMockStore().listPublicProducts();
+export async function listPublicProducts(): Promise<Product[]> {
+  if (isMockDb()) return getMockStore().listPublicProducts();
+  return sbListPublicProducts();
 }
 
-/** Only products that may be attached as add-ons for a cycle. */
-export function listAddonProducts(): Product[] {
-  if (!isMockDb()) {
-    throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  }
-  return getMockStore().listAddonProducts();
+export async function listAddonProducts(): Promise<Product[]> {
+  if (isMockDb()) return getMockStore().listAddonProducts();
+  return sbListAddonProducts();
 }
 
-export function createProduct(input: {
+export async function createProduct(input: {
   name: string;
   sku?: string;
   price_cents: number;
@@ -26,12 +28,12 @@ export function createProduct(input: {
   category_id?: string | null;
   is_active?: boolean;
   description?: string | null;
-}): Product {
-  if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  return getMockStore().createProduct(input);
+}): Promise<Product> {
+  if (isMockDb()) return getMockStore().createProduct(input);
+  return sbCreateProduct(input);
 }
 
-export function updateProduct(
+export async function updateProduct(
   id: string,
   patch: {
     name?: string;
@@ -42,7 +44,7 @@ export function updateProduct(
     active?: boolean;
     is_active?: boolean;
   },
-): Product | null {
-  if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  return getMockStore().updateProduct(id, patch);
+): Promise<Product | null> {
+  if (isMockDb()) return getMockStore().updateProduct(id, patch);
+  return sbUpdateProduct(id, patch);
 }

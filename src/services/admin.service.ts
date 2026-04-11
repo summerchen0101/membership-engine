@@ -1,5 +1,14 @@
 import { isMockDb } from "@/lib/env";
 import { getMockStore } from "@/lib/mock-store";
+import {
+  sbAdminGetOrder,
+  sbAdminListOrders,
+  sbAdminListPendingShipments,
+  sbAdminListProducts,
+  sbAdminListSubscriptions,
+  sbAdminMarkShipped,
+  sbAdminUpdateProduct,
+} from "@/lib/supabase/sb-admin";
 import type {
   AdminOrderDetail,
   AdminOrderRow,
@@ -8,27 +17,27 @@ import type {
 } from "@/types/admin";
 import type { Order, Product } from "@/types/database";
 
-export function adminListSubscriptions(): AdminSubscriptionRow[] {
-  if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  return getMockStore().listAdminSubscriptions();
+export async function adminListSubscriptions(): Promise<AdminSubscriptionRow[]> {
+  if (isMockDb()) return getMockStore().listAdminSubscriptions();
+  return sbAdminListSubscriptions();
 }
 
-export function adminListOrders(): AdminOrderRow[] {
-  if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  return getMockStore().listAdminOrders();
+export async function adminListOrders(): Promise<AdminOrderRow[]> {
+  if (isMockDb()) return getMockStore().listAdminOrders();
+  return sbAdminListOrders();
 }
 
-export function adminGetOrder(id: string): AdminOrderDetail | null {
-  if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  return getMockStore().getAdminOrderDetail(id);
+export async function adminGetOrder(id: string): Promise<AdminOrderDetail | null> {
+  if (isMockDb()) return getMockStore().getAdminOrderDetail(id);
+  return sbAdminGetOrder(id);
 }
 
-export function adminListProducts(): Product[] {
-  if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  return getMockStore().listAdminProducts();
+export async function adminListProducts(): Promise<Product[]> {
+  if (isMockDb()) return getMockStore().listAdminProducts();
+  return sbAdminListProducts();
 }
 
-export function adminUpdateProduct(
+export async function adminUpdateProduct(
   id: string,
   patch: {
     is_addon_allowed?: boolean;
@@ -37,17 +46,17 @@ export function adminUpdateProduct(
     category_id?: string | null;
     active?: boolean;
   },
-): Product | null {
-  if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  return getMockStore().updateAdminProduct(id, patch);
+): Promise<Product | null> {
+  if (isMockDb()) return getMockStore().updateAdminProduct(id, patch);
+  return sbAdminUpdateProduct(id, patch);
 }
 
-export function adminListPendingShipments(): AdminShipmentRow[] {
-  if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  return getMockStore().listAdminPendingShipments();
+export async function adminListPendingShipments(): Promise<AdminShipmentRow[]> {
+  if (isMockDb()) return getMockStore().listAdminPendingShipments();
+  return sbAdminListPendingShipments();
 }
 
-export function adminMarkShipped(orderId: string, trackingNumber: string): Order | null {
-  if (!isMockDb()) throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  return getMockStore().markAdminOrderShipped(orderId, trackingNumber);
+export async function adminMarkShipped(orderId: string, trackingNumber: string): Promise<Order | null> {
+  if (isMockDb()) return getMockStore().markAdminOrderShipped(orderId, trackingNumber);
+  return sbAdminMarkShipped(orderId, trackingNumber);
 }

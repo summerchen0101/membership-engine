@@ -94,6 +94,9 @@ export interface GetSubscriptionConfirmResponse {
   existing_addons: { product_id: string; quantity: number; credit_used_cents: number }[];
 }
 
+/** Same shape as `GetSubscriptionConfirmResponse` — used by confirm service / Supabase layer. */
+export type GetSubscriptionConfirmPayload = GetSubscriptionConfirmResponse;
+
 export interface PostAddonBody {
   cycle_id: string;
   product_id: string;

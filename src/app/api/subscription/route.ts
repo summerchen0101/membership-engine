@@ -1,4 +1,5 @@
 import { validateCheckoutFieldsServer } from "@/lib/checkout-validation";
+import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
 import { checkoutCreateSubscription, createSubscription } from "@/services/subscription.service";
 import type { PostSubscriptionBody, PostSubscriptionResponse } from "@/types/api";
 import { isCheckoutSubscriptionBody } from "@/types/api";
@@ -28,7 +29,7 @@ export async function POST(req: Request) {
       if (err) {
         return NextResponse.json({ error: err }, { status: 400 });
       }
-      const sub = checkoutCreateSubscription({
+      const sub = await checkoutCreateSubscription({
         plan_id: body.plan_id.trim(),
         name: body.name.trim(),
         phone: body.phone.trim(),
@@ -47,7 +48,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const sub = createSubscription({
+    const sub = await createSubscription({
       user_id: body.user_id,
       plan_id: body.plan_id,
       next_billing_at: body.next_billing_at,
@@ -60,10 +61,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: msg }, { status: 404 });
     }
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json(
-        { error: "Set USE_MOCK_DB=true or implement Supabase adapter" },
-        { status: 501 },
-      );
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

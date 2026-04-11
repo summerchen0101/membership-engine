@@ -1,11 +1,11 @@
 import { CategoriesAdminTable } from "@/components/admin/CategoriesAdminTable";
 import { listCategories } from "@/services/categories.service";
 
-export default function AdminCategoriesPage() {
-  let categories: ReturnType<typeof listCategories> = [];
+export default async function AdminCategoriesPage() {
+  let categories: Awaited<ReturnType<typeof listCategories>> = [];
   let error: string | null = null;
   try {
-    categories = listCategories();
+    categories = await listCategories();
   } catch (e) {
     error = e instanceof Error ? e.message : "載入失敗";
   }

@@ -1,11 +1,11 @@
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
 import { adminListSubscriptions } from "@/services/admin.service";
 
-export default function AdminSubscriptionsPage() {
+export default async function AdminSubscriptionsPage() {
   let rows: Awaited<ReturnType<typeof adminListSubscriptions>> = [];
   let error: string | null = null;
   try {
-    rows = adminListSubscriptions();
+    rows = await adminListSubscriptions();
   } catch (e) {
     error = e instanceof Error ? e.message : "載入失敗";
   }

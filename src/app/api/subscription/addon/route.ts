@@ -1,3 +1,4 @@
+import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
 import { setSubscriptionAddon } from "@/services/subscription.service";
 import type { PostAddonBody, PostAddonResponse } from "@/types/api";
 import { NextResponse } from "next/server";
@@ -21,7 +22,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const addon = setSubscriptionAddon({
+    const addon = await setSubscriptionAddon({
       cycle_id: body.cycle_id,
       product_id: body.product_id,
       quantity: Math.floor(body.quantity),
@@ -44,10 +45,7 @@ export async function POST(req: Request) {
     if (msg === "CYCLE_NOT_PENDING") return NextResponse.json({ error: msg }, { status: 409 });
     if (msg === "PRODUCT_NOT_ALLOWED") return NextResponse.json({ error: msg }, { status: 400 });
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json(
-        { error: "Set USE_MOCK_DB=true or implement Supabase adapter" },
-        { status: 501 },
-      );
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

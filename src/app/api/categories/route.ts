@@ -1,14 +1,15 @@
+import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
 import { createCategory, listCategories } from "@/services/categories.service";
 import type { PostCategoryBody } from "@/types/api";
 import { NextResponse } from "next/server";
 
 export async function GET() {
   try {
-    return NextResponse.json({ categories: listCategories() });
+    return NextResponse.json({ categories: await listCategories() });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "UNKNOWN";
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json({ error: msg }, { status: 501 });
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const category = createCategory({
+    const category = await createCategory({
       name: body.name.trim(),
       sort_order: body.sort_order,
       is_active: body.is_active,
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
   } catch (e) {
     const msg = e instanceof Error ? e.message : "UNKNOWN";
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json({ error: msg }, { status: 501 });
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

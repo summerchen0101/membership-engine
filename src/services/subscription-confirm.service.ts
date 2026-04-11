@@ -1,9 +1,11 @@
 import { isMockDb } from "@/lib/env";
 import { getMockStore } from "@/lib/mock-store";
 import { addonUnitPriceCents } from "@/lib/product-pricing";
+import { sbGetSubscriptionConfirmPayload, sbSubmitSubscriptionConfirm } from "@/lib/supabase/sb-confirm";
 import { nowIso } from "@/lib/time";
-import type { PostSubscriptionConfirmBody } from "@/types/api";
-import type { Product, SubscriptionCycle, SubscriptionPlan, Subscription } from "@/types/database";
+import type { GetSubscriptionConfirmPayload, PostSubscriptionConfirmBody } from "@/types/api";
+
+export type { GetSubscriptionConfirmPayload } from "@/types/api";
 
 export interface SubscriptionConfirmAddonLine {
   product_id: string;
@@ -11,21 +13,11 @@ export interface SubscriptionConfirmAddonLine {
   credit_used_cents: number;
 }
 
-export interface GetSubscriptionConfirmPayload {
-  subscription: Subscription;
-  plan: SubscriptionPlan;
-  /** Same as `billing_at` in DB — bill / ship anchor for this period. */
-  cycle_date: string;
-  cycle: SubscriptionCycle;
-  available_credit_cents: number;
-  addon_products: Product[];
-  /** Current pending selections on this cycle (after ensure). */
-  existing_addons: SubscriptionConfirmAddonLine[];
-}
-
-export function getSubscriptionConfirmPayload(subscriptionId: string): GetSubscriptionConfirmPayload {
+export async function getSubscriptionConfirmPayload(
+  subscriptionId: string,
+): Promise<GetSubscriptionConfirmPayload> {
   if (!isMockDb()) {
-    throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
+    return sbGetSubscriptionConfirmPayload(subscriptionId);
   }
   const store = getMockStore();
   store.syncEngine();
@@ -58,9 +50,11 @@ export function getSubscriptionConfirmPayload(subscriptionId: string): GetSubscr
   };
 }
 
-export function submitSubscriptionConfirm(body: PostSubscriptionConfirmBody): { cycle_id: string; status: "confirmed" } {
+export async function submitSubscriptionConfirm(
+  body: PostSubscriptionConfirmBody,
+): Promise<{ cycle_id: string; status: "confirmed" }> {
   if (!isMockDb()) {
-    throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
+    return sbSubmitSubscriptionConfirm(body);
   }
   const store = getMockStore();
   store.syncEngine();

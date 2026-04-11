@@ -1,3 +1,4 @@
+import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
 import { confirmSubscriptionCycle } from "@/services/subscription.service";
 import {
   getSubscriptionConfirmPayload,
@@ -44,7 +45,7 @@ export async function GET(req: Request) {
   }
 
   try {
-    const payload = getSubscriptionConfirmPayload(subscriptionId.trim());
+    const payload = await getSubscriptionConfirmPayload(subscriptionId.trim());
     const res: GetSubscriptionConfirmResponse = {
       subscription: payload.subscription,
       plan: payload.plan,
@@ -61,10 +62,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: msg }, { status: 404 });
     }
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json(
-        { error: "Set USE_MOCK_DB=true or implement Supabase adapter" },
-        { status: 501 },
-      );
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }
@@ -81,7 +79,7 @@ export async function POST(req: Request) {
   if (isNewConfirmBody(body)) {
     const addons = normalizeAddonInputs(body.addons);
     try {
-      const result = submitSubscriptionConfirm({
+      const result = await submitSubscriptionConfirm({
         subscription_id: body.subscription_id.trim(),
         cycle_id: body.cycle_id.trim(),
         addons: addons.map((a) => ({
@@ -112,10 +110,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: msg }, { status: 400 });
       }
       if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-        return NextResponse.json(
-          { error: "Set USE_MOCK_DB=true or implement Supabase adapter" },
-          { status: 501 },
-        );
+        return supabaseAdapterNotImplementedResponse();
       }
       return NextResponse.json({ error: msg }, { status: 500 });
     }
@@ -130,7 +125,7 @@ export async function POST(req: Request) {
   }
 
   try {
-    const cycle = confirmSubscriptionCycle(legacy.cycle_id, legacy.credit_to_apply_cents);
+    const cycle = await confirmSubscriptionCycle(legacy.cycle_id, legacy.credit_to_apply_cents);
     const res: PostConfirmResponse = { cycle_id: cycle.id, status: "confirmed" };
     return NextResponse.json(res);
   } catch (e) {
@@ -138,10 +133,7 @@ export async function POST(req: Request) {
     if (msg === "CYCLE_NOT_FOUND") return NextResponse.json({ error: msg }, { status: 404 });
     if (msg === "CYCLE_NOT_PENDING") return NextResponse.json({ error: msg }, { status: 409 });
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json(
-        { error: "Set USE_MOCK_DB=true or implement Supabase adapter" },
-        { status: 501 },
-      );
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

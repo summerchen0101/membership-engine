@@ -1,3 +1,4 @@
+import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
 import { deleteCategory, updateCategory } from "@/services/categories.service";
 import type { PutCategoryBody } from "@/types/api";
 import { NextResponse } from "next/server";
@@ -18,13 +19,13 @@ export async function PUT(req: Request, ctx: Params) {
   }
 
   try {
-    const category = updateCategory(id, body);
+    const category = await updateCategory(id, body);
     if (!category) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
     return NextResponse.json({ category });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "UNKNOWN";
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json({ error: msg }, { status: 501 });
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }
@@ -33,13 +34,13 @@ export async function PUT(req: Request, ctx: Params) {
 export async function DELETE(_req: Request, ctx: Params) {
   const { id } = await ctx.params;
   try {
-    const ok = deleteCategory(id);
+    const ok = await deleteCategory(id);
     if (!ok) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
     return NextResponse.json({ ok: true });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "UNKNOWN";
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json({ error: msg }, { status: 501 });
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

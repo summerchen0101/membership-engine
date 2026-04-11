@@ -1,47 +1,52 @@
 import { isMockDb } from "@/lib/env";
 import { getMockStore } from "@/lib/mock-store";
+import {
+  sbCheckoutCreateSubscription,
+  sbConfirmSubscriptionCycle,
+  sbCreateSubscription,
+  sbGetSubscriptionDetail,
+  sbSetSubscriptionAddon,
+} from "@/lib/supabase/sb-subscriptions";
 import type { PostSubscriptionBodyCheckout } from "@/types/api";
-import type { Subscription, SubscriptionAddon, SubscriptionDetail } from "@/types/database";
+import type {
+  Subscription,
+  SubscriptionAddon,
+  SubscriptionCycle,
+  SubscriptionDetail,
+} from "@/types/database";
 
-export function createSubscription(input: {
+export async function createSubscription(input: {
   user_id: string;
   plan_id: string;
   next_billing_at?: string;
-}): Subscription {
-  if (!isMockDb()) {
-    throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  }
-  return getMockStore().createSubscription(input);
+}): Promise<Subscription> {
+  if (isMockDb()) return getMockStore().createSubscription(input);
+  return sbCreateSubscription(input);
 }
 
-export function checkoutCreateSubscription(input: PostSubscriptionBodyCheckout): Subscription {
-  if (!isMockDb()) {
-    throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  }
-  return getMockStore().checkoutCreateSubscription(input);
+export async function checkoutCreateSubscription(input: PostSubscriptionBodyCheckout): Promise<Subscription> {
+  if (isMockDb()) return getMockStore().checkoutCreateSubscription(input);
+  return sbCheckoutCreateSubscription(input);
 }
 
-export function getSubscriptionDetail(id: string): SubscriptionDetail | null {
-  if (!isMockDb()) {
-    throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  }
-  return getMockStore().getSubscription(id);
+export async function getSubscriptionDetail(id: string): Promise<SubscriptionDetail | null> {
+  if (isMockDb()) return getMockStore().getSubscription(id);
+  return sbGetSubscriptionDetail(id);
 }
 
-export function confirmSubscriptionCycle(cycleId: string, creditToApplyCents?: number) {
-  if (!isMockDb()) {
-    throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  }
-  return getMockStore().confirmCycle(cycleId, creditToApplyCents);
+export async function confirmSubscriptionCycle(
+  cycleId: string,
+  creditToApplyCents?: number,
+): Promise<SubscriptionCycle> {
+  if (isMockDb()) return getMockStore().confirmCycle(cycleId, creditToApplyCents);
+  return sbConfirmSubscriptionCycle(cycleId, creditToApplyCents);
 }
 
-export function setSubscriptionAddon(input: {
+export async function setSubscriptionAddon(input: {
   cycle_id: string;
   product_id: string;
   quantity: number;
-}): SubscriptionAddon | null {
-  if (!isMockDb()) {
-    throw new Error("SUPABASE_ADAPTER_NOT_IMPLEMENTED");
-  }
-  return getMockStore().upsertAddon(input.cycle_id, input.product_id, input.quantity);
+}): Promise<SubscriptionAddon | null> {
+  if (isMockDb()) return getMockStore().upsertAddon(input.cycle_id, input.product_id, input.quantity);
+  return sbSetSubscriptionAddon(input);
 }

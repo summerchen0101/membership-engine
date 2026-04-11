@@ -1,19 +1,17 @@
+import { supabaseAdapterNotImplementedResponse } from "@/lib/supabase-adapter-response";
 import { createProduct, listPublicProducts } from "@/services/products.service";
 import type { GetProductsResponse, PostProductBody } from "@/types/api";
 import { NextResponse } from "next/server";
 
 export async function GET() {
   try {
-    const products = listPublicProducts();
+    const products = await listPublicProducts();
     const res: GetProductsResponse = { products };
     return NextResponse.json(res);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "UNKNOWN";
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json(
-        { error: "Set USE_MOCK_DB=true or implement Supabase adapter" },
-        { status: 501 },
-      );
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }
@@ -37,7 +35,7 @@ export async function POST(req: Request) {
     const price_cents = Math.floor(body.price);
     const addon_price_cents =
       body.addon_price !== undefined ? Math.floor(body.addon_price) : undefined;
-    const product = createProduct({
+    const product = await createProduct({
       name: body.name.trim(),
       sku: body.sku,
       price_cents,
@@ -54,7 +52,7 @@ export async function POST(req: Request) {
     if (msg === "SKU_EXISTS") return NextResponse.json({ error: msg }, { status: 409 });
     if (msg === "CATEGORY_NOT_FOUND") return NextResponse.json({ error: msg }, { status: 400 });
     if (msg === "SUPABASE_ADAPTER_NOT_IMPLEMENTED") {
-      return NextResponse.json({ error: msg }, { status: 501 });
+      return supabaseAdapterNotImplementedResponse();
     }
     return NextResponse.json({ error: msg }, { status: 500 });
   }

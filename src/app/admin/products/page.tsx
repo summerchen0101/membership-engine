@@ -2,11 +2,11 @@ import { ProductQuickCreate } from "@/components/admin/ProductQuickCreate";
 import { ProductsAdminTable } from "@/components/admin/ProductsAdminTable";
 import { adminListProducts } from "@/services/admin.service";
 
-export default function AdminProductsPage() {
-  let products: ReturnType<typeof adminListProducts> = [];
+export default async function AdminProductsPage() {
+  let products: Awaited<ReturnType<typeof adminListProducts>> = [];
   let error: string | null = null;
   try {
-    products = adminListProducts();
+    products = await adminListProducts();
   } catch (e) {
     error = e instanceof Error ? e.message : "載入失敗";
   }

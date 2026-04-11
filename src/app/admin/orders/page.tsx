@@ -3,11 +3,11 @@ import { formatMoney } from "@/lib/format-money";
 import { adminListOrders } from "@/services/admin.service";
 import Link from "next/link";
 
-export default function AdminOrdersPage() {
+export default async function AdminOrdersPage() {
   let rows: Awaited<ReturnType<typeof adminListOrders>> = [];
   let error: string | null = null;
   try {
-    rows = adminListOrders();
+    rows = await adminListOrders();
   } catch (e) {
     error = e instanceof Error ? e.message : "載入失敗";
   }
