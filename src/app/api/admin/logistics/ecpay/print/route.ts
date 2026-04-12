@@ -1,4 +1,5 @@
 import {
+  buildEcpayLogisticsDebug,
   compactEcpayLogisticsParams,
   generateEcpayLogisticsCheckMacValue,
   getEcpayLogisticsConfig,
@@ -96,8 +97,18 @@ export async function GET(req: Request) {
       createResult?.LogisticsID ??
       "",
   );
-  const cvsPaymentNo = String(queryResult?.CVSPaymentNo ?? "");
-  const cvsValidationNo = String(queryResult?.CVSValidationNo ?? "");
+  const rawCvsPaymentNo = String(queryResult?.CVSPaymentNo ?? "");
+  const rawCvsValidationNo = String(queryResult?.CVSValidationNo ?? "");
+  const compactCvsPaymentNo = rawCvsPaymentNo.replace(/\s+/g, "");
+  const cvsPaymentNo =
+    subtype === "UNIMARTC2C" && compactCvsPaymentNo.length > 8
+      ? compactCvsPaymentNo.slice(0, 8)
+      : compactCvsPaymentNo;
+  const cvsValidationNo =
+    rawCvsValidationNo.replace(/\s+/g, "") ||
+    (subtype === "UNIMARTC2C" && compactCvsPaymentNo.length > 8
+      ? compactCvsPaymentNo.slice(-4)
+      : "");
 
   if (!subtype || !allPayLogisticsId || !cvsPaymentNo) {
     return new NextResponse("ECPAY_PRINT_DATA_INCOMPLETE", { status: 400 });
@@ -109,6 +120,7 @@ export async function GET(req: Request) {
     MerchantID: config.merchantId,
     AllPayLogisticsID: allPayLogisticsId,
     CVSPaymentNo: cvsPaymentNo,
+    PrintMode: "1",
   };
   if (subtype === "UNIMARTC2C") {
     if (!cvsValidationNo) {
@@ -123,6 +135,16 @@ export async function GET(req: Request) {
     ...params,
     CheckMacValue: generateEcpayLogisticsCheckMacValue(params),
   };
+  const debug = buildEcpayLogisticsDebug(params);
+
+  console.info("[ecpay][logistics][print] payload", {
+    at: new Date().toISOString(),
+    orderId,
+    subtype,
+    fields,
+    sortedQuery: debug.sortedQuery,
+    encoded: debug.encoded,
+  });
 
   return new NextResponse(buildAutoSubmitHtml(action, fields), {
     headers: { "Content-Type": "text/html; charset=utf-8" },

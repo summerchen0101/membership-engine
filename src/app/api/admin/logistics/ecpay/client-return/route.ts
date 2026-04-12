@@ -8,10 +8,18 @@ function redirectHtml(target: string) {
   return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>物流處理中</title></head><body><script>location.replace(${JSON.stringify(target)});</script></body></html>`;
 }
 
-function normalizeReturnTo(raw: string | null, orderId: string): string {
-  if (!raw) return `/admin/orders/${orderId}`;
-  const trimmed = raw.trim();
-  return trimmed.startsWith("/") ? trimmed : `/admin/orders/${orderId}`;
+/** Prefer explicit `returnTo` (internal path only); else subscription confirm when linked; else admin order. */
+function resolveRedirectUrl(
+  returnToParam: string | null,
+  orderId: string,
+  orderRow: { subscription_id: string | null } | null,
+): string {
+  const raw = returnToParam?.trim();
+  if (raw && raw.startsWith("/")) return raw;
+  if (orderRow?.subscription_id) {
+    return `/subscription/confirm?subscriptionId=${encodeURIComponent(orderRow.subscription_id)}&orderId=${encodeURIComponent(orderId)}`;
+  }
+  return `/admin/orders/${encodeURIComponent(orderId)}`;
 }
 
 async function parseClientReply(req: Request): Promise<{ merchantId: string; rpHeader?: unknown; transCode?: number; transMsg?: string; data: Record<string, unknown> }> {
@@ -95,10 +103,21 @@ function normalizeClientReply(reply: {
 export async function POST(req: Request) {
   const { searchParams } = new URL(req.url);
   const orderId = searchParams.get("orderId")?.trim();
-  const returnTo = normalizeReturnTo(searchParams.get("returnTo"), orderId ?? "");
   if (!orderId) {
     return new NextResponse("orderId is required", { status: 400 });
   }
+
+  const supabase = createServiceRoleClient();
+  const { data: orderForRedirect } = await supabase
+    .from("orders")
+    .select("subscription_id")
+    .eq("id", orderId)
+    .maybeSingle();
+  const redirectUrl = resolveRedirectUrl(
+    searchParams.get("returnTo"),
+    orderId,
+    orderForRedirect as { subscription_id: string | null } | null,
+  );
 
   let reply;
   try {
@@ -109,7 +128,7 @@ export async function POST(req: Request) {
       orderId,
       error: error instanceof Error ? error.message : "UNKNOWN",
     });
-    return new NextResponse(redirectHtml(returnTo), {
+    return new NextResponse(redirectHtml(redirectUrl), {
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });
   }
@@ -123,15 +142,14 @@ export async function POST(req: Request) {
 
   const tempLogisticsId = String(reply.data.TempLogisticsID ?? "");
   if (!tempLogisticsId) {
-    return new NextResponse(redirectHtml(returnTo), {
+    return new NextResponse(redirectHtml(redirectUrl), {
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });
   }
 
-  const supabase = createServiceRoleClient();
   const { data: orderRaw, error: orderError } = await supabase.from("orders").select("*").eq("id", orderId).maybeSingle();
   if (orderError || !orderRaw) {
-    return new NextResponse(redirectHtml(returnTo), {
+    return new NextResponse(redirectHtml(redirectUrl), {
       headers: { "Content-Type": "text/html; charset=utf-8" },
     });
   }
@@ -229,7 +247,7 @@ export async function POST(req: Request) {
       .eq("id", order.subscription_id);
   }
 
-  return new NextResponse(redirectHtml(returnTo), {
+  return new NextResponse(redirectHtml(redirectUrl), {
     headers: { "Content-Type": "text/html; charset=utf-8" },
   });
 }

@@ -30,6 +30,8 @@ export function OrderDetailCard({ order }: Props) {
           </div>
           <a
             href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(order.id)}`}
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex items-center justify-center rounded-full bg-[#2f9e69] px-5 py-2.5 text-sm font-bold text-white shadow-[0_12px_24px_rgba(47,158,105,0.22)] transition hover:bg-[#27885a]"
           >
             前往付款

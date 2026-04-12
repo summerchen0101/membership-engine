@@ -105,19 +105,12 @@ export async function sbCheckoutCreateSubscription(input: PostSubscriptionBodyCh
     name: input.name,
     phone: input.phone,
     email: input.email,
-    address: input.address,
   });
   return sbCreateSubscription({
     user_id: userId,
     plan_id: input.plan_id.trim(),
     next_billing_at: input.next_billing_at,
-    metadata: {
-      delivery: {
-        type: input.delivery_method ?? "home_delivery",
-        address: input.address?.trim() || null,
-        cvs_subtype: input.cvs_subtype?.trim() || null,
-      },
-    },
+    metadata: {},
   });
 }
 

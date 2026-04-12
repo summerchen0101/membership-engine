@@ -91,6 +91,8 @@ export function OrdersAdminList({ rows: initialRows }: Props) {
                     {canRetryPayment(r) ? (
                       <a
                         href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(r.id)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                         className="rounded-lg bg-[#2f9e69] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#27885a]"
                       >
                         付款連結

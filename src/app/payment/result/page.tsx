@@ -142,6 +142,8 @@ export default async function PaymentResultPage({
               {!isPaid && order ? (
                 <a
                   href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(order.id)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="inline-flex h-13 items-center justify-center rounded-full bg-[#2f9e69] px-6 text-sm font-bold text-white shadow-[0_18px_40px_rgba(47,158,105,0.24)] transition hover:bg-[#27885a]"
                 >
                   重新前往綠界付款

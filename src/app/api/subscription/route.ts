@@ -24,8 +24,6 @@ export async function POST(req: Request) {
         name: body.name,
         phone: body.phone,
         email: body.email,
-        address: body.address,
-        delivery_method: body.delivery_method,
       });
       if (err) {
         return NextResponse.json({ error: err }, { status: 400 });
@@ -35,9 +33,6 @@ export async function POST(req: Request) {
         name: body.name.trim(),
         phone: body.phone.trim(),
         email: body.email.trim(),
-        address: body.address?.trim(),
-        delivery_method: body.delivery_method,
-        cvs_subtype: body.cvs_subtype,
         next_billing_at: body.next_billing_at,
       });
       const res: PostSubscriptionResponse = { subscription_id: sub.id };
@@ -47,6 +42,7 @@ export async function POST(req: Request) {
     if (!("user_id" in body) || !body.user_id) {
       return NextResponse.json(
         { error: "Provide checkout fields (name, email, phone, delivery_method) or user_id" },
+        { error: "Provide checkout fields (name, email, phone) or user_id" },
         { status: 400 },
       );
     }
