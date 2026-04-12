@@ -24,11 +24,44 @@ type ConfirmedSummary = {
   totalCents: number;
   orderId?: string;
   paymentRequired?: boolean;
+  shippingMethod?: string | null;
+  shippingCarrier?: string | null;
+  cvsStoreId?: string | null;
+  cvsStoreName?: string | null;
+  cvsStoreAddress?: string | null;
+  shippingAddress?: string | null;
+  preferredCvsSubtype?: string | null;
 };
+
+type OrderSummaryResponse = {
+  id: string;
+  currency: string;
+  total_cents: number;
+  payment_status: string;
+  payment_required: boolean;
+  plan_name: string;
+  plan_price_cents: number;
+  addons: { name: string; quantity: number; subtotal: number }[];
+  credit_applied_cents: number;
+  shipping_method: string | null;
+  shipping_carrier: string | null;
+  shipping_address: string | null;
+  cvs_store_id: string | null;
+  cvs_store_name: string | null;
+  cvs_store_address: string | null;
+  preferred_cvs_subtype: string | null;
+};
+
+const FRONT_CVS_OPTIONS = [
+  { label: "7-ELEVEN", method: "UNIMARTC2C" },
+  { label: "全家", method: "FAMIC2C" },
+  { label: "OK", method: "OKMARTC2C" },
+] as const;
 
 export function SubscriptionConfirmClient() {
   const search = useSearchParams();
   const subscriptionId = search.get("subscription_id") ?? search.get("subscriptionId") ?? "";
+  const orderId = search.get("orderId") ?? "";
 
   const [data, setData] = useState<GetSubscriptionConfirmResponse | null>(null);
   const [addonQty, setAddonQty] = useState<Record<string, number>>({});
@@ -71,6 +104,41 @@ export function SubscriptionConfirmClient() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!orderId || confirmedSummary) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/summary`);
+        if (!res.ok) throw new Error(await res.text());
+        const json = (await res.json()) as OrderSummaryResponse;
+        if (cancelled) return;
+        setConfirmedSummary({
+          planName: json.plan_name,
+          planPriceCents: json.plan_price_cents,
+          currency: json.currency,
+          addons: json.addons,
+          creditAppliedCents: json.credit_applied_cents,
+          totalCents: json.total_cents,
+          orderId: json.id,
+          paymentRequired: json.payment_required,
+          shippingMethod: json.shipping_method,
+          shippingCarrier: json.shipping_carrier,
+          cvsStoreId: json.cvs_store_id,
+          cvsStoreName: json.cvs_store_name,
+          cvsStoreAddress: json.cvs_store_address,
+          shippingAddress: json.shipping_address,
+          preferredCvsSubtype: json.preferred_cvs_subtype,
+        });
+      } catch {
+        // Keep original flow if summary hydration fails.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId, confirmedSummary]);
 
   const planCurrency = data?.plan.currency ?? "TWD";
   const available = data?.available_credit_cents ?? 0;
@@ -184,6 +252,30 @@ export function SubscriptionConfirmClient() {
         totalCents: orderTotal,
         orderId: result.order_id,
         paymentRequired: result.payment_required,
+        shippingMethod:
+          typeof data.subscription.metadata?.delivery === "object" &&
+          data.subscription.metadata?.delivery &&
+          typeof (data.subscription.metadata.delivery as Record<string, unknown>).cvs_subtype === "string"
+            ? ((data.subscription.metadata.delivery as Record<string, unknown>).cvs_subtype as string)
+            : typeof data.subscription.metadata?.delivery === "object" &&
+                (data.subscription.metadata.delivery as Record<string, unknown>).type === "home_delivery"
+              ? "home_delivery"
+              : "cvs_pickup",
+        shippingCarrier:
+          typeof data.subscription.metadata?.delivery === "object" &&
+          (data.subscription.metadata.delivery as Record<string, unknown>).type === "cvs_pickup"
+            ? "ecpay_cvs"
+            : null,
+        shippingAddress:
+          typeof data.subscription.metadata?.delivery === "object" &&
+          typeof (data.subscription.metadata.delivery as Record<string, unknown>).address === "string"
+            ? ((data.subscription.metadata.delivery as Record<string, unknown>).address as string)
+            : null,
+        preferredCvsSubtype:
+          typeof data.subscription.metadata?.delivery === "object" &&
+          typeof (data.subscription.metadata.delivery as Record<string, unknown>).cvs_subtype === "string"
+            ? ((data.subscription.metadata.delivery as Record<string, unknown>).cvs_subtype as string)
+            : null,
       });
       setMessage("已送出本期訂單確認");
     } catch (e) {
@@ -269,6 +361,66 @@ export function SubscriptionConfirmClient() {
           </div>
         </section>
 
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+          <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">配送資訊</h2>
+          <div className="mt-4 space-y-3 text-sm">
+            <div className="rounded-[20px] bg-[#faf7f2] px-5 py-4">
+              <p className="font-bold text-zinc-900">
+                {confirmedSummary.shippingCarrier === "ecpay_cvs" ||
+                confirmedSummary.shippingMethod?.includes("c2c") ||
+                confirmedSummary.shippingMethod === "cvs_pickup"
+                  ? "超商取貨"
+                  : "宅配到府"}
+              </p>
+              {confirmedSummary.shippingCarrier === "ecpay_cvs" ||
+              confirmedSummary.shippingMethod?.includes("c2c") ||
+              confirmedSummary.shippingMethod === "cvs_pickup" ? (
+                confirmedSummary.cvsStoreId ? (
+                  <div className="mt-2 space-y-1 text-zinc-600">
+                    <p>門市：{confirmedSummary.cvsStoreName ?? "—"}（{confirmedSummary.cvsStoreId}）</p>
+                    <p>{confirmedSummary.cvsStoreAddress ?? "—"}</p>
+                  </div>
+                ) : (
+                  <div className="mt-2 space-y-3 text-zinc-600">
+                    <p>尚未選擇取貨門市，可直接完成綠界超商選店。</p>
+                    <div className="flex flex-wrap gap-2">
+                      {FRONT_CVS_OPTIONS.map((option) => {
+                        const returnTo = subscriptionId
+                          ? `/subscription/confirm?subscriptionId=${encodeURIComponent(subscriptionId)}&orderId=${encodeURIComponent(
+                              confirmedSummary.orderId ?? "",
+                            )}`
+                          : `/subscription/confirm?orderId=${encodeURIComponent(confirmedSummary.orderId ?? "")}`;
+                        const href = confirmedSummary.orderId
+                          ? `/api/admin/logistics/ecpay/selection?orderId=${encodeURIComponent(
+                              confirmedSummary.orderId,
+                            )}&method=${encodeURIComponent(option.method)}&goodsAmount=${encodeURIComponent(
+                              String(Math.max(1, Math.round(confirmedSummary.totalCents / 100))),
+                            )}&returnTo=${encodeURIComponent(returnTo)}`
+                          : "#";
+                        return (
+                          <a
+                            key={option.method}
+                            href={href}
+                            className={`inline-flex items-center rounded-full px-4 py-2 font-semibold transition ${
+                              confirmedSummary.preferredCvsSubtype === option.method
+                                ? "bg-[#6351dc] text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)]"
+                                : "border border-[#ddd3c7] bg-white text-zinc-700 hover:bg-zinc-50"
+                            }`}
+                          >
+                            選擇{option.label}門市
+                          </a>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )
+              ) : (
+                <p className="mt-2 text-zinc-600">{confirmedSummary.shippingAddress ?? "將配送到你填寫的地址"}</p>
+              )}
+            </div>
+          </div>
+        </section>
+
         <div className="flex flex-col gap-3 sm:flex-row">
           {confirmedSummary.paymentRequired && confirmedSummary.orderId ? (
             <a
@@ -335,6 +487,30 @@ export function SubscriptionConfirmClient() {
           <p className="mt-2 text-sm text-zinc-600">
             本次加購折抵合計：{formatMoney(totalCreditRequested, planCurrency)}
           </p>
+        )}
+      </section>
+
+      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">配送方式</h2>
+        {typeof data.subscription.metadata?.delivery === "object" &&
+        data.subscription.metadata?.delivery &&
+        (data.subscription.metadata.delivery as Record<string, unknown>).type === "cvs_pickup" ? (
+          <div className="mt-3 rounded-[22px] bg-[#faf7f2] px-5 py-4">
+            <p className="text-sm font-bold text-zinc-900">超商取貨</p>
+            <p className="mt-1 text-sm leading-7 text-zinc-500">
+              送出本次訂購後，可直接前往綠界選擇超商門市。
+            </p>
+          </div>
+        ) : (
+          <div className="mt-3 rounded-[22px] bg-[#faf7f2] px-5 py-4">
+            <p className="text-sm font-bold text-zinc-900">宅配到府</p>
+            <p className="mt-1 text-sm leading-7 text-zinc-500">
+              {typeof data.subscription.metadata?.delivery === "object" &&
+              typeof (data.subscription.metadata.delivery as Record<string, unknown>).address === "string"
+                ? ((data.subscription.metadata.delivery as Record<string, unknown>).address as string)
+                : "將配送到你填寫的地址"}
+            </p>
+          </div>
         )}
       </section>
 

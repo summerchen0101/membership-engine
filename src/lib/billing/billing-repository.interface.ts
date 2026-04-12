@@ -27,7 +27,12 @@ export interface CreateOrderWithItemsInput {
   recipient_name?: string | null;
   recipient_phone?: string | null;
   recipient_email?: string | null;
+  shipping_carrier?: string | null;
+  shipping_method?: string | null;
   shipping_address?: string | null;
+  cvs_store_id?: string | null;
+  cvs_store_name?: string | null;
+  cvs_store_address?: string | null;
   lines: OrderLineSnapshot[];
   subtotal_cents: number;
   credit_applied_cents: number;

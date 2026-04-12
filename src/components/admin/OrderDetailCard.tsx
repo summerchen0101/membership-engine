@@ -16,6 +16,7 @@ export function OrderDetailCard({ order }: Props) {
   const recipientPhone = order.recipient_phone ?? order.user.phone ?? "—";
   const shippingAddress = order.shipping_address ?? order.user.address ?? "—";
   const canRetryPayment = order.total_cents > 0 && order.payment_status !== "paid";
+  const canPrintEcpaySlip = order.shipping_carrier === "ecpay_cvs";
 
   return (
     <div className="space-y-6 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
@@ -82,6 +83,18 @@ export function OrderDetailCard({ order }: Props) {
 
         <section className="rounded-2xl border border-zinc-100 bg-white p-5">
           <h3 className="text-xs font-semibold tracking-[0.14em] text-zinc-500">收件 / 物流資訊</h3>
+          {canPrintEcpaySlip ? (
+            <div className="mt-4 flex justify-end">
+              <a
+                href={`/api/admin/logistics/ecpay/print?orderId=${encodeURIComponent(order.id)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center rounded-full bg-[#6351dc] px-4 py-2 text-sm font-bold text-white shadow-[0_12px_24px_rgba(99,81,220,0.22)] transition hover:bg-[#5543d4]"
+              >
+                列印託運單
+              </a>
+            </div>
+          ) : null}
           <dl className="mt-4 space-y-3 text-sm">
             <InfoRow label="會員" value={order.user.display_name ?? "—"} />
             <InfoRow label="會員信箱" value={order.user.email ?? "—"} />

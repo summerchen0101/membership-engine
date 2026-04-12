@@ -24,7 +24,9 @@ export interface PostSubscriptionBodyCheckout {
   name: string;
   phone: string;
   email: string;
-  address: string;
+  address?: string;
+  delivery_method?: "home_delivery" | "cvs_pickup";
+  cvs_subtype?: "UNIMARTC2C" | "FAMIC2C" | "OKMARTC2C" | null;
   next_billing_at?: string;
 }
 
@@ -42,9 +44,7 @@ export function isCheckoutSubscriptionBody(
     typeof x.name === "string" &&
     x.name.trim().length > 0 &&
     typeof x.phone === "string" &&
-    x.phone.trim().length > 0 &&
-    typeof x.address === "string" &&
-    x.address.trim().length > 0
+    x.phone.trim().length > 0
   );
 }
 

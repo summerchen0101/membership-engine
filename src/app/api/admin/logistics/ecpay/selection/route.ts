@@ -6,9 +6,17 @@ import {
 } from "@/lib/ecpay-logistics";
 import { NextResponse } from "next/server";
 
+function normalizeReturnTo(raw: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith("/")) return null;
+  return trimmed;
+}
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const orderId = searchParams.get("orderId")?.trim();
+  const returnTo = normalizeReturnTo(searchParams.get("returnTo"));
   const goodsAmount = Math.min(20000, Math.max(1, Number(searchParams.get("goodsAmount") || "19999")));
   if (!orderId) {
     return new NextResponse("orderId is required", { status: 400 });
@@ -39,7 +47,9 @@ export async function GET(req: Request) {
     SenderAddress: config.senderAddress,
     Remark: "subscription-order",
     ServerReplyURL: `${appUrl}/api/logistics/ecpay/return`,
-    ClientReplyURL: `${appUrl}/api/admin/logistics/ecpay/client-return?orderId=${encodeURIComponent(orderId)}`,
+    ClientReplyURL: `${appUrl}/api/admin/logistics/ecpay/client-return?orderId=${encodeURIComponent(orderId)}${
+      returnTo ? `&returnTo=${encodeURIComponent(returnTo)}` : ""
+    }`,
     ReceiverCellPhone: order.recipient_phone?.replace(/[^\d]/g, "") || "",
     ReceiverPhone: order.recipient_phone ?? "",
     ReceiverName: sanitizeEcpayPersonName(order.recipient_name, "會員"),

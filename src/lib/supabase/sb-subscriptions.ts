@@ -57,6 +57,7 @@ export async function sbCreateSubscription(input: {
   user_id: string;
   plan_id: string;
   next_billing_at?: string;
+  metadata?: Record<string, unknown>;
 }): Promise<Subscription> {
   const supabase = createServiceRoleClient();
   const { data: plan, error: pe } = await supabase
@@ -86,7 +87,7 @@ export async function sbCreateSubscription(input: {
       current_period_end: nb,
       next_billing_at: nb,
       confirmation_lead_days: 3,
-      metadata: {},
+      metadata: input.metadata ?? {},
       created_at: t,
       updated_at: t,
     })
@@ -110,6 +111,13 @@ export async function sbCheckoutCreateSubscription(input: PostSubscriptionBodyCh
     user_id: userId,
     plan_id: input.plan_id.trim(),
     next_billing_at: input.next_billing_at,
+    metadata: {
+      delivery: {
+        type: input.delivery_method ?? "home_delivery",
+        address: input.address?.trim() || null,
+        cvs_subtype: input.cvs_subtype?.trim() || null,
+      },
+    },
   });
 }
 

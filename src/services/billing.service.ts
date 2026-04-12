@@ -14,6 +14,33 @@ import { SupabaseBillingRepository } from "@/lib/billing/supabase-billing.reposi
 import type { BillingJobReport, SubscriptionBillingResult } from "@/types/billing-job";
 import type { Product, SubscriptionCycle } from "@/types/database";
 
+type DeliveryMetadata = {
+  type?: "home_delivery" | "cvs_pickup";
+  address?: string | null;
+  cvs_subtype?: string | null;
+  cvs_store_id?: string | null;
+  cvs_store_name?: string | null;
+  cvs_store_address?: string | null;
+};
+
+function readDeliveryMetadata(subscriptionMetadata: Record<string, unknown> | null | undefined): DeliveryMetadata {
+  const raw = subscriptionMetadata?.delivery;
+  if (!raw || typeof raw !== "object") return {};
+  const delivery = raw as Record<string, unknown>;
+  return {
+    type:
+      delivery.type === "home_delivery" || delivery.type === "cvs_pickup"
+        ? delivery.type
+        : undefined,
+    address: typeof delivery.address === "string" ? delivery.address : null,
+    cvs_subtype: typeof delivery.cvs_subtype === "string" ? delivery.cvs_subtype : null,
+    cvs_store_id: typeof delivery.cvs_store_id === "string" ? delivery.cvs_store_id : null,
+    cvs_store_name: typeof delivery.cvs_store_name === "string" ? delivery.cvs_store_name : null,
+    cvs_store_address:
+      typeof delivery.cvs_store_address === "string" ? delivery.cvs_store_address : null,
+  };
+}
+
 export function getBillingRepository(): BillingRepository {
   return new SupabaseBillingRepository();
 }
@@ -176,6 +203,12 @@ export async function processSubscriptionForBilling(
     );
     const creditApplied = addonPrepaid + planCreditApplied;
     const total = computeOrderTotalCents(subtotal, creditApplied);
+    const delivery = readDeliveryMetadata(ctx.subscription.metadata);
+    const isCvsPickup = delivery.type === "cvs_pickup";
+    const shippingCarrier = isCvsPickup ? "ecpay_cvs" : null;
+    const shippingMethod = isCvsPickup
+      ? delivery.cvs_subtype?.toLowerCase() ?? "cvs_pickup"
+      : "home_delivery";
 
     if (dryRun) {
       return result(subscriptionId, "dry_run_preview", {
@@ -190,7 +223,12 @@ export async function processSubscriptionForBilling(
       recipient_name: null,
       recipient_phone: null,
       recipient_email: null,
-      shipping_address: null,
+      shipping_carrier: shippingCarrier,
+      shipping_method: shippingMethod,
+      shipping_address: isCvsPickup ? null : delivery.address ?? null,
+      cvs_store_id: delivery.cvs_store_id ?? null,
+      cvs_store_name: delivery.cvs_store_name ?? null,
+      cvs_store_address: delivery.cvs_store_address ?? null,
       lines,
       subtotal_cents: subtotal,
       credit_applied_cents: creditApplied,

@@ -21,6 +21,9 @@ const DEFAULT_STAGE_ENDPOINTS = {
   redirectSelectionUrl: "https://logistics-stage.ecpay.com.tw/Express/v2/RedirectToLogisticsSelection",
   createByTempTradeUrl: "https://logistics-stage.ecpay.com.tw/Express/v2/CreateByTempTrade",
   queryV2Url: "https://logistics-stage.ecpay.com.tw/Express/v2/QueryLogisticsTradeInfo",
+  printUniMartC2CUrl: "https://logistics-stage.ecpay.com.tw/Express/PrintUniMartC2COrderInfo",
+  printFamiC2CUrl: "https://logistics-stage.ecpay.com.tw/Express/PrintFAMIC2COrderInfo",
+  printOkMartC2CUrl: "https://logistics-stage.ecpay.com.tw/Express/PrintOKMARTC2COrderInfo",
 } as const;
 
 const DEFAULT_PROD_ENDPOINTS = {
@@ -29,6 +32,9 @@ const DEFAULT_PROD_ENDPOINTS = {
   redirectSelectionUrl: "https://logistics.ecpay.com.tw/Express/v2/RedirectToLogisticsSelection",
   createByTempTradeUrl: "https://logistics.ecpay.com.tw/Express/v2/CreateByTempTrade",
   queryV2Url: "https://logistics.ecpay.com.tw/Express/v2/QueryLogisticsTradeInfo",
+  printUniMartC2CUrl: "https://logistics.ecpay.com.tw/Express/PrintUniMartC2COrderInfo",
+  printFamiC2CUrl: "https://logistics.ecpay.com.tw/Express/PrintFAMIC2COrderInfo",
+  printOkMartC2CUrl: "https://logistics.ecpay.com.tw/Express/PrintOKMARTC2COrderInfo",
 } as const;
 
 function buildSortedQuery(params: EcpayLogisticsParams, includeEmpty = false): string {
@@ -81,6 +87,9 @@ export function getEcpayLogisticsConfig() {
     redirectSelectionUrl: endpoints.redirectSelectionUrl,
     createByTempTradeUrl: endpoints.createByTempTradeUrl,
     queryV2Url: endpoints.queryV2Url,
+    printUniMartC2CUrl: endpoints.printUniMartC2CUrl,
+    printFamiC2CUrl: endpoints.printFamiC2CUrl,
+    printOkMartC2CUrl: endpoints.printOkMartC2CUrl,
     senderName: process.env.ECPAY_LOGISTICS_SENDER_NAME?.trim() || "堅果之間",
     senderPhone:
       process.env.ECPAY_LOGISTICS_SENDER_PHONE?.trim() ||

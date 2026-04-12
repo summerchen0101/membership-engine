@@ -9,7 +9,7 @@ export async function ensureCheckoutUserProfile(input: {
   name: string;
   phone: string;
   email: string;
-  address: string;
+  address?: string;
 }): Promise<string> {
   const supabase = createServiceRoleClient();
   const emailNorm = input.email.trim().toLowerCase();
@@ -22,15 +22,16 @@ export async function ensureCheckoutUserProfile(input: {
     .maybeSingle();
   if (e1) throw new Error(e1.message);
   if (byProfile?.id) {
+    const updates: Record<string, unknown> = {
+      display_name: input.name.trim(),
+      phone: input.phone.trim(),
+      email: input.email.trim(),
+      updated_at: t,
+    };
+    if (input.address?.trim()) updates.address = input.address.trim();
     const { error: upErr } = await supabase
       .from("users")
-      .update({
-        display_name: input.name.trim(),
-        phone: input.phone.trim(),
-        address: input.address.trim(),
-        email: input.email.trim(),
-        updated_at: t,
-      })
+      .update(updates)
       .eq("id", byProfile.id);
     if (upErr) throw new Error(upErr.message);
     return byProfile.id;
@@ -51,7 +52,7 @@ export async function ensureCheckoutUserProfile(input: {
         email: input.email.trim(),
         display_name: input.name.trim(),
         phone: input.phone.trim(),
-        address: input.address.trim(),
+        address: input.address?.trim() || null,
         updated_at: t,
         created_at: t,
       },
@@ -86,7 +87,7 @@ export async function ensureCheckoutUserProfile(input: {
     email: input.email.trim(),
     display_name: input.name.trim(),
     phone: input.phone.trim(),
-    address: input.address.trim(),
+    address: input.address?.trim() || null,
     created_at: t,
     updated_at: t,
   });
