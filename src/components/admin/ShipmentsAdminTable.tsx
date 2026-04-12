@@ -25,6 +25,9 @@ export function ShipmentsAdminTable({ initialRows }: Props) {
   const [carrierDraft, setCarrierDraft] = useState<"manual" | "hct" | "ecpay_cvs">("manual");
   const [methodDraft, setMethodDraft] = useState("home_delivery");
   const [weightDraft, setWeightDraft] = useState("1");
+  const [cvsStoreIdDraft, setCvsStoreIdDraft] = useState("131386");
+  const [cvsStoreNameDraft, setCvsStoreNameDraft] = useState("7-ELEVEN 測試門市");
+  const [cvsStoreAddressDraft, setCvsStoreAddressDraft] = useState("綠界測試門市（7-ELEVEN）");
 
   useEffect(() => {
     setRows(initialRows);
@@ -49,8 +52,20 @@ export function ShipmentsAdminTable({ initialRows }: Props) {
       setCarrierDraft((shipRow.shipping_carrier as "manual" | "hct" | "ecpay_cvs" | null) ?? "manual");
       setMethodDraft(shipRow.shipping_method ?? "home_delivery");
       setWeightDraft("1");
+      setCvsStoreIdDraft(shipRow.shipment_no ? shipRow.tracking_number ?? "131386" : "131386");
+      setCvsStoreNameDraft("7-ELEVEN 測試門市");
+      setCvsStoreAddressDraft("綠界測試門市（7-ELEVEN）");
     }
   }, [shipRow]);
+
+  useEffect(() => {
+    if (carrierDraft === "ecpay_cvs" && !/(unimart|fami)_b2c/.test(methodDraft)) {
+      setMethodDraft("unimart_b2c");
+    }
+    if (carrierDraft !== "ecpay_cvs" && /(unimart|fami)_b2c/.test(methodDraft)) {
+      setMethodDraft("home_delivery");
+    }
+  }, [carrierDraft, methodDraft]);
 
   return (
     <div className="space-y-4">
@@ -125,10 +140,16 @@ export function ShipmentsAdminTable({ initialRows }: Props) {
             carrier={carrierDraft}
             shippingMethod={methodDraft}
             weightKg={weightDraft}
+            cvsStoreId={cvsStoreIdDraft}
+            cvsStoreName={cvsStoreNameDraft}
+            cvsStoreAddress={cvsStoreAddressDraft}
             onTrackingChange={setTrackingDraft}
             onCarrierChange={setCarrierDraft}
             onShippingMethodChange={setMethodDraft}
             onWeightKgChange={setWeightDraft}
+            onCvsStoreIdChange={setCvsStoreIdDraft}
+            onCvsStoreNameChange={setCvsStoreNameDraft}
+            onCvsStoreAddressChange={setCvsStoreAddressDraft}
             onCancel={() => setShipOrderId(null)}
             onSuccess={() => {
               setRows((prev) => prev.filter((x) => x.id !== shipRow.id));
@@ -150,10 +171,16 @@ function ShipmentConfirmForm({
   carrier,
   shippingMethod,
   weightKg,
+  cvsStoreId,
+  cvsStoreName,
+  cvsStoreAddress,
   onTrackingChange,
   onCarrierChange,
   onShippingMethodChange,
   onWeightKgChange,
+  onCvsStoreIdChange,
+  onCvsStoreNameChange,
+  onCvsStoreAddressChange,
   onCancel,
   onSuccess,
   onError,
@@ -164,10 +191,16 @@ function ShipmentConfirmForm({
   carrier: "manual" | "hct" | "ecpay_cvs";
   shippingMethod: string;
   weightKg: string;
+  cvsStoreId: string;
+  cvsStoreName: string;
+  cvsStoreAddress: string;
   onTrackingChange: (v: string) => void;
   onCarrierChange: (v: "manual" | "hct" | "ecpay_cvs") => void;
   onShippingMethodChange: (v: string) => void;
   onWeightKgChange: (v: string) => void;
+  onCvsStoreIdChange: (v: string) => void;
+  onCvsStoreNameChange: (v: string) => void;
+  onCvsStoreAddressChange: (v: string) => void;
   onCancel: () => void;
   onSuccess: () => void;
   onError: (msg: string | null) => void;
@@ -186,6 +219,10 @@ function ShipmentConfirmForm({
           shipping_carrier: carrier,
           shipping_method: shippingMethod,
           weight_kg: carrier === "hct" ? Number(weightKg) || 1 : undefined,
+          cvs_store_id: carrier === "ecpay_cvs" ? cvsStoreId : undefined,
+          cvs_store_name: carrier === "ecpay_cvs" ? cvsStoreName : undefined,
+          cvs_store_address: carrier === "ecpay_cvs" ? cvsStoreAddress : undefined,
+          mark_shipped: carrier === "ecpay_cvs" ? false : true,
         }),
       });
       const data = (await res.json()) as { error?: string };
@@ -214,19 +251,21 @@ function ShipmentConfirmForm({
         >
           <option value="manual">手動出貨</option>
           <option value="hct">新竹物流 HCT</option>
-          <option value="ecpay_cvs">綠界超商物流（預留）</option>
+          <option value="ecpay_cvs">綠界超商物流</option>
         </select>
       </label>
-      <label className="block text-xs font-medium text-zinc-600">
-        配送方式
-        <input
-          value={shippingMethod}
-          onChange={(e) => onShippingMethodChange(e.target.value)}
-          disabled={busy}
-          className={fieldClass}
-          placeholder={carrier === "ecpay_cvs" ? "例如 cvs_b2c" : "例如 home_delivery"}
-        />
-      </label>
+      {carrier !== "ecpay_cvs" ? (
+        <label className="block text-xs font-medium text-zinc-600">
+          配送方式
+          <input
+            value={shippingMethod}
+            onChange={(e) => onShippingMethodChange(e.target.value)}
+            disabled={busy}
+            className={fieldClass}
+            placeholder="例如 home_delivery"
+          />
+        </label>
+      ) : null}
       {carrier === "hct" ? (
         <label className="block text-xs font-medium text-zinc-600">
           重量（公斤）
@@ -238,6 +277,49 @@ function ShipmentConfirmForm({
             placeholder="例如 1"
           />
         </label>
+      ) : null}
+      {carrier === "ecpay_cvs" ? (
+        <>
+          <label className="block text-xs font-medium text-zinc-600">
+            超商方式
+            <select
+              value={shippingMethod}
+              onChange={(e) => onShippingMethodChange(e.target.value)}
+              disabled={busy}
+              className={fieldClass}
+            >
+              <option value="unimart_b2c">7-ELEVEN B2C</option>
+              <option value="fami_b2c">全家 B2C</option>
+            </select>
+          </label>
+          <label className="block text-xs font-medium text-zinc-600">
+            門市代碼
+            <input
+              value={cvsStoreId}
+              onChange={(e) => onCvsStoreIdChange(e.target.value)}
+              disabled={busy}
+              className={fieldClass}
+            />
+          </label>
+          <label className="block text-xs font-medium text-zinc-600">
+            門市名稱
+            <input
+              value={cvsStoreName}
+              onChange={(e) => onCvsStoreNameChange(e.target.value)}
+              disabled={busy}
+              className={fieldClass}
+            />
+          </label>
+          <label className="block text-xs font-medium text-zinc-600">
+            門市地址
+            <input
+              value={cvsStoreAddress}
+              onChange={(e) => onCvsStoreAddressChange(e.target.value)}
+              disabled={busy}
+              className={fieldClass}
+            />
+          </label>
+        </>
       ) : null}
       <label className="block text-xs font-medium text-zinc-600">
         物流追蹤號碼
@@ -251,7 +333,7 @@ function ShipmentConfirmForm({
       </label>
       {carrier === "ecpay_cvs" ? (
         <p className="text-xs leading-6 text-amber-700">
-          綠界物流接口已預留，下一輪會補正式串接。這一版請先用手動或 HCT。
+          這一步會先建立綠界超商物流單與門市資訊，不會直接標記成已出貨；等包裹實際交寄後，再由物流回傳貨態或後台手動確認。
         </p>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-100 pt-4">
@@ -268,7 +350,7 @@ function ShipmentConfirmForm({
           onClick={() => void submit()}
           className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-500 disabled:opacity-50"
         >
-          {busy ? "處理中…" : "確認已出貨"}
+          {busy ? "處理中…" : carrier === "ecpay_cvs" ? "建立物流單" : "確認已出貨"}
         </button>
       </div>
     </div>

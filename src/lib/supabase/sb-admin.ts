@@ -380,35 +380,55 @@ export async function sbAdminListPendingShipments(): Promise<AdminShipmentRow[]>
   });
 }
 
-export async function sbAdminMarkShipped(
+export async function sbAdminUpdateShipment(
   orderId: string,
   patch: {
     tracking_number?: string | null;
     shipping_carrier?: string | null;
     shipping_method?: string | null;
     shipment_no?: string | null;
+    cvs_store_id?: string | null;
+    cvs_store_name?: string | null;
+    cvs_store_address?: string | null;
+    mark_shipped?: boolean;
     metadata?: Record<string, unknown>;
   },
 ): Promise<Order | null> {
   const supabase = createServiceRoleClient();
-  const { data: existing } = await supabase.from("orders").select("shipped_at").eq("id", orderId).maybeSingle();
-  if (!existing || existing.shipped_at != null) return null;
+  const { data: existing } = await supabase
+    .from("orders")
+    .select("shipped_at, metadata, fulfillment_status, order_status")
+    .eq("id", orderId)
+    .maybeSingle();
+  if (!existing) return null;
+  const markShipped = patch.mark_shipped !== false;
+  if (markShipped && existing.shipped_at != null) return null;
+
   const t = nowIso();
   const baseUpdate: Record<string, unknown> = {
-    shipped_at: t,
     tracking_number: patch.tracking_number?.trim() || null,
     shipping_carrier: patch.shipping_carrier ?? null,
     shipping_method: patch.shipping_method ?? null,
     shipment_no: patch.shipment_no ?? null,
-    status: "fulfilled",
-    order_status: "completed",
-    fulfillment_status: "shipped",
+    cvs_store_id: patch.cvs_store_id?.trim() || null,
+    cvs_store_name: patch.cvs_store_name?.trim() || null,
+    cvs_store_address: patch.cvs_store_address?.trim() || null,
     updated_at: t,
   };
+  if (markShipped) {
+    baseUpdate.shipped_at = t;
+    baseUpdate.status = "fulfilled";
+    baseUpdate.order_status = "completed";
+    baseUpdate.fulfillment_status = "shipped";
+  } else if ((existing.fulfillment_status as string | null) === "unfulfilled") {
+    baseUpdate.fulfillment_status = "packing";
+    if ((existing.order_status as string | null) === "paid") {
+      baseUpdate.order_status = "processing";
+    }
+  }
   if (patch.metadata) {
-    const { data: current } = await supabase.from("orders").select("metadata").eq("id", orderId).maybeSingle();
     baseUpdate.metadata = {
-      ...(((current?.metadata as Record<string, unknown> | null) ?? {})),
+      ...(((existing.metadata as Record<string, unknown> | null) ?? {})),
       logistics: patch.metadata,
     };
   }

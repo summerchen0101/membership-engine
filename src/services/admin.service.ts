@@ -14,7 +14,7 @@ import {
   sbAdminListPendingShipments,
   sbAdminListProducts,
   sbAdminListSubscriptions,
-  sbAdminMarkShipped,
+  sbAdminUpdateShipment,
   sbAdminUpdateProduct,
 } from "@/lib/supabase/sb-admin";
 import type {
@@ -114,15 +114,19 @@ export async function adminListPendingShipments(): Promise<AdminShipmentRow[]> {
   return sbAdminListPendingShipments();
 }
 
-export async function adminMarkShipped(
+export async function adminUpdateShipment(
   orderId: string,
   patch: {
     tracking_number?: string | null;
     shipping_carrier?: string | null;
     shipping_method?: string | null;
     shipment_no?: string | null;
+    cvs_store_id?: string | null;
+    cvs_store_name?: string | null;
+    cvs_store_address?: string | null;
+    mark_shipped?: boolean;
     metadata?: Record<string, unknown>;
   },
 ): Promise<Order | null> {
-  return sbAdminMarkShipped(orderId, patch);
+  return sbAdminUpdateShipment(orderId, patch);
 }

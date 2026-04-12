@@ -212,6 +212,9 @@ export interface PatchAdminShipmentBody {
   shipping_method?: string | null;
   shipment_no?: string | null;
   weight_kg?: number | null;
+  cvs_store_id?: string | null;
+  cvs_store_name?: string | null;
+  cvs_store_address?: string | null;
   /** default true when marking from shipments UI */
   mark_shipped?: boolean;
 }
