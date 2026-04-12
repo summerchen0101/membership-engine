@@ -51,6 +51,9 @@ export interface AdminOrderRow {
   created_at: string;
   shipped_at: string | null;
   paid_at: string | null;
+  shipping_carrier: string | null;
+  shipping_method: string | null;
+  shipment_no: string | null;
   tracking_number: string | null;
 }
 
@@ -204,7 +207,11 @@ export interface PatchAdminProductBody {
 }
 
 export interface PatchAdminShipmentBody {
-  tracking_number: string;
+  tracking_number?: string;
+  shipping_carrier?: "manual" | "hct" | "ecpay_cvs";
+  shipping_method?: string | null;
+  shipment_no?: string | null;
+  weight_kg?: number | null;
   /** default true when marking from shipments UI */
   mark_shipped?: boolean;
 }

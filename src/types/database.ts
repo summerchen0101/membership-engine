@@ -30,6 +30,7 @@ export type FulfillmentStatus =
   | "shipped"
   | "delivered"
   | "returned";
+export type LogisticsProvider = "manual" | "hct" | "ecpay_cvs";
 
 export type ProductType = "subscription_box" | "addon" | "digital";
 

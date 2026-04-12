@@ -114,6 +114,15 @@ export async function adminListPendingShipments(): Promise<AdminShipmentRow[]> {
   return sbAdminListPendingShipments();
 }
 
-export async function adminMarkShipped(orderId: string, trackingNumber: string): Promise<Order | null> {
-  return sbAdminMarkShipped(orderId, trackingNumber);
+export async function adminMarkShipped(
+  orderId: string,
+  patch: {
+    tracking_number?: string | null;
+    shipping_carrier?: string | null;
+    shipping_method?: string | null;
+    shipment_no?: string | null;
+    metadata?: Record<string, unknown>;
+  },
+): Promise<Order | null> {
+  return sbAdminMarkShipped(orderId, patch);
 }

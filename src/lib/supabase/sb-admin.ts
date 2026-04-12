@@ -297,6 +297,9 @@ export async function sbAdminGetOrder(id: string): Promise<AdminOrderDetail | nu
     created_at: o.created_at,
     shipped_at: o.shipped_at,
     paid_at: o.paid_at,
+    shipping_carrier: o.shipping_carrier,
+    shipping_method: o.shipping_method,
+    shipment_no: o.shipment_no,
     tracking_number: o.tracking_number,
   };
   return {
@@ -348,7 +351,7 @@ export async function sbAdminListPendingShipments(): Promise<AdminShipmentRow[]>
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from("orders")
-    .select("id, total_cents, currency, status, order_status, payment_status, fulfillment_status, created_at, shipped_at, paid_at, tracking_number, users (display_name, email)")
+    .select("id, total_cents, currency, status, order_status, payment_status, fulfillment_status, created_at, shipped_at, paid_at, shipping_carrier, shipping_method, shipment_no, tracking_number, users (display_name, email)")
     .is("shipped_at", null)
     .eq("payment_status", "paid")
     .in("fulfillment_status", ["unfulfilled", "packing"])
@@ -369,26 +372,49 @@ export async function sbAdminListPendingShipments(): Promise<AdminShipmentRow[]>
       created_at: r.created_at as string,
       shipped_at: (r.shipped_at as string | null) ?? null,
       paid_at: (r.paid_at as string | null) ?? null,
+      shipping_carrier: (r.shipping_carrier as string | null) ?? null,
+      shipping_method: (r.shipping_method as string | null) ?? null,
+      shipment_no: (r.shipment_no as string | null) ?? null,
       tracking_number: (r.tracking_number as string | null) ?? null,
     };
   });
 }
 
-export async function sbAdminMarkShipped(orderId: string, trackingNumber: string): Promise<Order | null> {
+export async function sbAdminMarkShipped(
+  orderId: string,
+  patch: {
+    tracking_number?: string | null;
+    shipping_carrier?: string | null;
+    shipping_method?: string | null;
+    shipment_no?: string | null;
+    metadata?: Record<string, unknown>;
+  },
+): Promise<Order | null> {
   const supabase = createServiceRoleClient();
   const { data: existing } = await supabase.from("orders").select("shipped_at").eq("id", orderId).maybeSingle();
   if (!existing || existing.shipped_at != null) return null;
   const t = nowIso();
+  const baseUpdate: Record<string, unknown> = {
+    shipped_at: t,
+    tracking_number: patch.tracking_number?.trim() || null,
+    shipping_carrier: patch.shipping_carrier ?? null,
+    shipping_method: patch.shipping_method ?? null,
+    shipment_no: patch.shipment_no ?? null,
+    status: "fulfilled",
+    order_status: "completed",
+    fulfillment_status: "shipped",
+    updated_at: t,
+  };
+  if (patch.metadata) {
+    const { data: current } = await supabase.from("orders").select("metadata").eq("id", orderId).maybeSingle();
+    baseUpdate.metadata = {
+      ...(((current?.metadata as Record<string, unknown> | null) ?? {})),
+      logistics: patch.metadata,
+    };
+  }
   const { data, error } = await supabase
     .from("orders")
-    .update({
-      shipped_at: t,
-      tracking_number: trackingNumber.trim() || null,
-      status: "fulfilled",
-      order_status: "completed",
-      fulfillment_status: "shipped",
-      updated_at: t,
-    })
+    .update(baseUpdate)
     .eq("id", orderId)
     .select("*")
     .maybeSingle();

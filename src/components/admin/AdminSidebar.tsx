@@ -13,6 +13,7 @@ const links = [
   { href: "/admin/test-email", label: "測試寄信" },
   { href: "/admin/test-payment", label: "測試金流" },
   { href: "/admin/test-billing", label: "Billing 測試" },
+  { href: "/admin/test-logistics", label: "物流測試" },
 ] as const;
 
 export function AdminSidebar() {
