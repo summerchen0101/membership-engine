@@ -11,10 +11,6 @@ function metaString(plan: SubscriptionPlan, key: string): string | null {
   return typeof value === "string" && value.trim().length > 0 ? value.trim() : null;
 }
 
-function metaBool(plan: SubscriptionPlan, key: string): boolean {
-  return plan.metadata?.[key] === true;
-}
-
 export function homepageSlot(plan: SubscriptionPlan): number | null {
   const value = metaNumber(plan, "homepage_slot");
   if (value == null) return null;
@@ -36,7 +32,8 @@ export function homepageCardEyebrow(plan: SubscriptionPlan): string {
 }
 
 export function isHomepageRecommended(plan: SubscriptionPlan): boolean {
-  return metaBool(plan, "recommended");
+  const v = plan.metadata?.["recommended"];
+  return v === true || v === "true" || v === 1;
 }
 
 export function planMonthlyCreditCents(plan: SubscriptionPlan): number | null {
