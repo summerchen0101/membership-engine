@@ -3,6 +3,8 @@ import { prepareEcpayCheckout } from "@/lib/payments";
 import { NextResponse } from "next/server";
 
 function originFromRequest(req: Request): string {
+  const appUrl = process.env.APP_URL?.trim();
+  if (appUrl) return appUrl.replace(/\/$/, "");
   const url = new URL(req.url);
   return `${url.protocol}//${url.host}`;
 }

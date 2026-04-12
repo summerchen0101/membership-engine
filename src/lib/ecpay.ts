@@ -9,6 +9,19 @@ const DEFAULT_STAGE_CONFIG = {
 
 export type EcpayCheckoutParams = Record<string, string>;
 
+function buildSortedQuery(
+  params: EcpayCheckoutParams,
+  options?: { includeEmpty?: boolean },
+): string {
+  const includeEmpty = options?.includeEmpty === true;
+  return Object.entries(params)
+    .filter(([key]) => key !== "CheckMacValue")
+    .filter(([, value]) => value != null && value !== undefined && (includeEmpty || value !== ""))
+    .sort(([a], [b]) => (a === b ? 0 : a > b ? 1 : -1))
+    .map(([key, value]) => `${key}=${value}`)
+    .join("&");
+}
+
 export function getEcpayConfig() {
   const stage = process.env.ECPAY_STAGE !== "false";
   return {
@@ -34,23 +47,35 @@ function dotNetUrlEncode(value: string): string {
     .replace(/%29/g, ")");
 }
 
-export function generateEcpayCheckMacValue(params: EcpayCheckoutParams): string {
+export function generateEcpayCheckMacValue(
+  params: EcpayCheckoutParams,
+  options?: { includeEmpty?: boolean },
+): string {
   const { hashKey, hashIv } = getEcpayConfig();
-  const sorted = Object.entries(params)
-    .filter(([, value]) => value != null && value !== "" && value !== undefined)
-    .filter(([key]) => key !== "CheckMacValue")
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([key, value]) => `${key}=${value}`)
-    .join("&");
+  const sorted = buildSortedQuery(params, options);
   const raw = `HashKey=${hashKey}&${sorted}&HashIV=${hashIv}`;
   const encoded = dotNetUrlEncode(raw);
   return crypto.createHash("sha256").update(encoded).digest("hex").toUpperCase();
 }
 
+export function buildEcpayCheckMacDebug(params: EcpayCheckoutParams): {
+  sortedQuery: string;
+  raw: string;
+  encoded: string;
+  checkMacValue: string;
+} {
+  const { hashKey, hashIv } = getEcpayConfig();
+  const sortedQuery = buildSortedQuery(params);
+  const raw = `HashKey=${hashKey}&${sortedQuery}&HashIV=${hashIv}`;
+  const encoded = dotNetUrlEncode(raw);
+  const checkMacValue = crypto.createHash("sha256").update(encoded).digest("hex").toUpperCase();
+  return { sortedQuery, raw, encoded, checkMacValue };
+}
+
 export function verifyEcpayCheckMacValue(payload: Record<string, string>): boolean {
   const actual = payload.CheckMacValue;
   if (!actual) return false;
-  return generateEcpayCheckMacValue(payload) === actual;
+  return generateEcpayCheckMacValue(payload, { includeEmpty: true }) === actual;
 }
 
 export function formatEcpayTradeDate(date = new Date()): string {

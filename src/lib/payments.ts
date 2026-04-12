@@ -1,4 +1,5 @@
 import {
+  buildEcpayCheckMacDebug,
   formatEcpayTradeDate,
   generateEcpayCheckMacValue,
   generateMerchantTradeNo,
@@ -109,11 +110,21 @@ export async function getOrderById(orderId: string): Promise<Order | null> {
   };
 }
 
+async function getOrderByMerchantTradeNo(merchantTradeNo: string): Promise<Order | null> {
+  const supabase = createServiceRoleClient();
+  const { data, error } = await supabase
+    .from("orders")
+    .select("*")
+    .eq("merchant_trade_no", merchantTradeNo)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  return getOrderById(data.id as string);
+}
+
 function orderItemName(order: Order): string {
-  const raw = getOrderLineSnapshots(order)
-    .map((line) => `${line.name}x${line.quantity}`)
-    .join("#");
-  return (raw || "Nuts and Co Order").slice(0, 390);
+  const lineCount = getOrderLineSnapshots(order).reduce((sum, line) => sum + line.quantity, 0);
+  return `SubscriptionBox x${Math.max(1, lineCount)}`;
 }
 
 export async function prepareEcpayCheckout(orderId: string, origin: string): Promise<{
@@ -129,14 +140,7 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
 
   const supabase = createServiceRoleClient();
   const config = getEcpayConfig();
-  const existingMerchantTradeNo =
-    order.merchant_trade_no ??
-    (typeof order.metadata?.ecpay === "object" &&
-    order.metadata.ecpay &&
-    typeof (order.metadata.ecpay as Record<string, unknown>).merchant_trade_no === "string"
-      ? ((order.metadata.ecpay as Record<string, unknown>).merchant_trade_no as string)
-      : null);
-  const merchantTradeNo = existingMerchantTradeNo ?? generateMerchantTradeNo();
+  const merchantTradeNo = generateMerchantTradeNo();
   const totalAmount = Math.max(1, Math.round(order.total_cents / 100)).toString();
 
   const fields: EcpayCheckoutParams = {
@@ -145,16 +149,24 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
     MerchantTradeDate: formatEcpayTradeDate(new Date()),
     PaymentType: "aio",
     TotalAmount: totalAmount,
-    TradeDesc: "Nuts and Co subscription order",
+    TradeDesc: "SubscriptionOrder",
     ItemName: orderItemName(order),
     ReturnURL: `${origin}/api/payments/ecpay/return`,
-    ClientBackURL: `${origin}/payment/result?orderId=${encodeURIComponent(order.id)}`,
     ChoosePayment: "ALL",
     EncryptType: "1",
-    NeedExtraPaidInfo: "Y",
-    CustomField1: order.id,
   };
   fields.CheckMacValue = generateEcpayCheckMacValue(fields);
+  const debug = buildEcpayCheckMacDebug(fields);
+  console.info("[ecpay][checkout] payload", {
+    at: new Date().toISOString(),
+    orderId: order.id,
+    merchantTradeNo,
+    stage: process.env.ECPAY_STAGE !== "false",
+    fields,
+    sortedQuery: debug.sortedQuery,
+    encoded: debug.encoded,
+    checkMacValue: debug.checkMacValue,
+  });
 
   const requestAt = new Date().toISOString();
   const nextMetadata = {
@@ -189,10 +201,10 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
 }
 
 export async function markOrderPaidFromEcpay(payload: Record<string, string>): Promise<void> {
-  const orderId = payload.CustomField1;
-  if (!orderId) throw new Error("ECPAY_ORDER_ID_MISSING");
+  const merchantTradeNo = payload.MerchantTradeNo?.trim();
+  if (!merchantTradeNo) throw new Error("ECPAY_MERCHANT_TRADE_NO_MISSING");
 
-  const order = await getOrderById(orderId);
+  const order = await getOrderByMerchantTradeNo(merchantTradeNo);
   if (!order) throw new Error("ORDER_NOT_FOUND");
   if (order.status === "paid" || order.status === "fulfilled") return;
 
@@ -239,10 +251,10 @@ export async function markOrderPaidFromEcpay(payload: Record<string, string>): P
 }
 
 export async function markOrderPaymentFailedFromEcpay(payload: Record<string, string>): Promise<void> {
-  const orderId = payload.CustomField1;
-  if (!orderId) throw new Error("ECPAY_ORDER_ID_MISSING");
+  const merchantTradeNo = payload.MerchantTradeNo?.trim();
+  if (!merchantTradeNo) throw new Error("ECPAY_MERCHANT_TRADE_NO_MISSING");
 
-  const order = await getOrderById(orderId);
+  const order = await getOrderByMerchantTradeNo(merchantTradeNo);
   if (!order) throw new Error("ORDER_NOT_FOUND");
   if (order.payment_status === "paid") return;
 

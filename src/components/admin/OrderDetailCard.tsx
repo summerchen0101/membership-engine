@@ -15,9 +15,27 @@ export function OrderDetailCard({ order }: Props) {
   const recipientEmail = order.recipient_email ?? order.user.email ?? "—";
   const recipientPhone = order.recipient_phone ?? order.user.phone ?? "—";
   const shippingAddress = order.shipping_address ?? order.user.address ?? "—";
+  const canRetryPayment = order.total_cents > 0 && order.payment_status !== "paid";
 
   return (
     <div className="space-y-6 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
+      {canRetryPayment ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4">
+          <div>
+            <p className="text-sm font-semibold text-emerald-900">這筆訂單尚未完成付款</p>
+            <p className="mt-1 text-sm text-emerald-800">
+              可直接重新前往綠界付款，不需要重新建立訂單。
+            </p>
+          </div>
+          <a
+            href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(order.id)}`}
+            className="inline-flex items-center justify-center rounded-full bg-[#2f9e69] px-5 py-2.5 text-sm font-bold text-white shadow-[0_12px_24px_rgba(47,158,105,0.22)] transition hover:bg-[#27885a]"
+          >
+            前往付款
+          </a>
+        </div>
+      ) : null}
+
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="rounded-2xl border border-zinc-100 bg-zinc-50/80 p-5">
           <h3 className="text-xs font-semibold tracking-[0.14em] text-zinc-500">訂單 / 金流資訊</h3>

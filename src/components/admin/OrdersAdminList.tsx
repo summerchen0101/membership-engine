@@ -14,6 +14,10 @@ import { useMemo, useState } from "react";
 
 type Props = { rows: AdminOrderRow[] };
 
+function canRetryPayment(row: AdminOrderRow): boolean {
+  return row.total_cents > 0 && row.payment_status !== "paid";
+}
+
 export function OrdersAdminList({ rows: initialRows }: Props) {
   const [search, setSearch] = useState("");
 
@@ -45,12 +49,13 @@ export function OrdersAdminList({ rows: initialRows }: Props) {
             <AdminTh>金流狀態</AdminTh>
             <AdminTh>物流狀態</AdminTh>
             <AdminTh>建立日</AdminTh>
+            <AdminTh>操作</AdminTh>
           </tr>
         </thead>
         <tbody>
           {filtered.length === 0 ? (
             <tr>
-              <AdminTd colSpan={6} className="text-zinc-500">
+              <AdminTd colSpan={7} className="text-zinc-500">
                 {initialRows.length === 0 ? "尚無訂單" : "沒有符合搜尋的項目"}
               </AdminTd>
             </tr>
@@ -75,6 +80,24 @@ export function OrdersAdminList({ rows: initialRows }: Props) {
                   </span>
                 </AdminTd>
                 <AdminTd className="font-mono text-xs text-zinc-600">{formatDateYmd(r.created_at)}</AdminTd>
+                <AdminTd>
+                  <div className="flex flex-wrap gap-2">
+                    <Link
+                      href={`/admin/orders/${r.id}`}
+                      className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    >
+                      查看
+                    </Link>
+                    {canRetryPayment(r) ? (
+                      <a
+                        href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(r.id)}`}
+                        className="rounded-lg bg-[#2f9e69] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#27885a]"
+                      >
+                        付款連結
+                      </a>
+                    ) : null}
+                  </div>
+                </AdminTd>
               </tr>
             ))
           )}
