@@ -1,6 +1,10 @@
 import { formatMoney } from "@/lib/format-money";
 import { formatDateTime } from "@/lib/date-display";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
+import { deriveShippingProfile } from "@/lib/shipping-profile";
+import {
+  ecpayLogisticsLabelFromSubType,
+} from "@/lib/ecpay-logistics-codes";
 import type { Order, OrderLineSnapshot } from "@/types/database";
 
 function escapeHtml(value: string): string {
@@ -286,14 +290,25 @@ function formatCvsShippingLabel(subtypeLabel: string): string {
 function buildShippingInfo(order: Order): { text: string; html: string } | null {
   const carrier = order.shipping_carrier ?? "";
   const method = order.shipping_method ?? "";
+  const shippingProfile = deriveShippingProfile(order);
 
-  if (!carrier && !method) return null;
+  if (!carrier && !method && !shippingProfile.logisticsType) return null;
 
-  const isHome = method === "home_delivery" || carrier === "tcat" || carrier === "post" || carrier === "ecpay_home";
-  const isCvs = carrier === "ecpay_cvs";
+  const isHome =
+    shippingProfile.logisticsType === "HOME" ||
+    method === "home_delivery" ||
+    carrier === "tcat" ||
+    carrier === "post" ||
+    carrier === "ecpay_home";
+  const isCvs =
+    shippingProfile.logisticsType === "CVS" || carrier === "ecpay_cvs";
 
   if (isHome) {
-    const label = CARRIER_LABELS[carrier] ?? "宅配";
+    const subtypeLabel = ecpayLogisticsLabelFromSubType(shippingProfile.logisticsSubType);
+    const label =
+      subtypeLabel !== "—"
+        ? `${subtypeLabel}宅配`
+        : (CARRIER_LABELS[carrier] ?? "宅配");
     const address = order.shipping_address ? `（${order.shipping_address}）` : "";
     const text = `${label}${address}`;
     const html = `
@@ -304,7 +319,10 @@ function buildShippingInfo(order: Order): { text: string; html: string } | null 
   }
 
   if (isCvs) {
-    const subtypeLabel = CVS_SUBTYPE_LABELS[method.toLowerCase()] ?? "超商取貨";
+    const subtypeLabel =
+      shippingProfile.logisticsSubType
+        ? ecpayLogisticsLabelFromSubType(shippingProfile.logisticsSubType)
+        : (CVS_SUBTYPE_LABELS[method.toLowerCase()] ?? "超商取貨");
     const primaryLabel = formatCvsShippingLabel(subtypeLabel);
     const storeName = order.cvs_store_name ?? "";
     const storeId = order.cvs_store_id ?? "";

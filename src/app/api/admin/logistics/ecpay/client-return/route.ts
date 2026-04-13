@@ -1,5 +1,7 @@
 import { decryptEcpayLogisticsData, getEcpayLogisticsConfig, postEcpayLogisticsV2Json } from "@/lib/ecpay-logistics";
 import { buildEcpayBrowserReturnHtml, toAbsoluteAppUrl } from "@/lib/ecpay-browser-return";
+import { mergeOrderLogisticsV2Metadata } from "@/lib/order-metadata";
+import { deriveShippingProfileFromInput } from "@/lib/shipping-profile";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { generateMerchantTradeNo } from "@/lib/ecpay";
 import type { Order } from "@/types/database";
@@ -124,22 +126,33 @@ function readReplyField(replyData: Record<string, unknown>, keys: string[]): str
 }
 
 function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
-  const logisticsSubType = readReplyField(replyData, [
-    "LogisticsSubType",
-    "logisticsSubType",
-    "logistics_sub_type",
-    "SubType",
-  ]);
   const rawLogisticsType = readReplyField(replyData, [
     "LogisticsType",
     "logisticsType",
     "logistics_type",
     "Type",
   ]);
-  const inferredType =
-    rawLogisticsType?.toUpperCase() ||
-    (/(TCAT|POST)/i.test(logisticsSubType ?? "") ? "HOME" : "");
-  const logisticsType = inferredType.toUpperCase();
+  const rawLogisticsSubType = readReplyField(replyData, [
+    "LogisticsSubType",
+    "logisticsSubType",
+    "logistics_sub_type",
+    "SubType",
+  ]);
+  const shippingProfile = deriveShippingProfileFromInput({
+    shippingCarrier: order.shipping_carrier,
+    shippingMethod: order.shipping_method,
+    rawLogisticsType:
+      rawLogisticsType || (/(TCAT|POST)/i.test(rawLogisticsSubType ?? "") ? "HOME" : "CVS"),
+    rawLogisticsSubType,
+    cvsStoreId:
+      readReplyField(replyData, ["ReceiverStoreID", "receiverStoreID", "ReceiverStoreId"]) ??
+      order.cvs_store_id,
+    shippingAddress:
+      readReplyField(replyData, ["ReceiverAddress", "ReceiverAddressDetail", "ReceiverAddr"]) ??
+      order.shipping_address,
+  });
+  const logisticsType = shippingProfile.logisticsType ?? "CVS";
+  const logisticsSubType = shippingProfile.logisticsSubType;
   const receiverName =
     readReplyField(replyData, ["ReceiverName", "receiverName", "receiver_name"]) ??
     order.recipient_name ??
@@ -175,7 +188,7 @@ function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
   if (logisticsType === "HOME") {
     // Map LogisticsSubType to a readable carrier identifier:
     // TCAT → 黑貓宅急便, POST → 中華郵政
-    const subTypeUpper = logisticsSubType?.toUpperCase() ?? "";
+    const subTypeUpper = (logisticsSubType ?? "TCAT").toUpperCase();
     const homeCarrier =
       subTypeUpper === "TCAT" ? "tcat" :
       subTypeUpper === "POST" ? "post" :
@@ -192,7 +205,8 @@ function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
       cvs_store_address: null,
       delivery_metadata: {
         type: "home_delivery" as const,
-        carrier_subtype: logisticsSubType,   // "TCAT" | "POST" | null
+        home_subtype: logisticsSubType ?? "TCAT",
+        carrier_subtype: logisticsSubType ?? "TCAT",
         address: receiverAddress,
       },
     };
@@ -200,7 +214,7 @@ function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
 
   return {
     shipping_carrier: "ecpay_cvs",
-    shipping_method: (logisticsSubType ?? "ecpay_cvs").toLowerCase(),
+    shipping_method: (logisticsSubType ?? "UNIMARTC2C").toLowerCase(),
     fulfillment_status: "packing" as const,
     recipient_name: receiverName,
     recipient_phone: receiverPhone,
@@ -210,7 +224,7 @@ function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
     cvs_store_address: receiverAddress,
     delivery_metadata: {
       type: "cvs_pickup" as const,
-      cvs_subtype: logisticsSubType,
+      cvs_subtype: logisticsSubType ?? "UNIMARTC2C",
       cvs_store_id: toNullableString(replyData.ReceiverStoreID),
       cvs_store_name: toNullableString(replyData.ReceiverStoreName),
       cvs_store_address: receiverAddress,
@@ -274,23 +288,15 @@ export async function POST(req: Request) {
   const order = orderRaw as Order;
 
   const merchantTradeNo = `LG${generateMerchantTradeNo().slice(2, 20)}`.slice(0, 20);
-  const initialLogisticsMeta = {
-    ecpay_v2: {
-      merchant_trade_no: merchantTradeNo,
-      temp_selection: reply.data,
-    },
+  const initialLogisticsV2Meta = {
+    merchant_trade_no: merchantTradeNo,
+    temp_selection: reply.data,
   };
 
   const { error: initialMetaError } = await supabase
     .from("orders")
     .update({
-      metadata: {
-        ...((order.metadata as Record<string, unknown> | null) ?? {}),
-        logistics: {
-          ...((((order.metadata as Record<string, unknown> | null) ?? {}).logistics as Record<string, unknown> | undefined) ?? {}),
-          ...initialLogisticsMeta,
-        },
-      },
+      metadata: mergeOrderLogisticsV2Metadata(order, initialLogisticsV2Meta),
       updated_at: new Date().toISOString(),
     })
     .eq("id", orderId);
@@ -330,17 +336,15 @@ export async function POST(req: Request) {
         ? (queryResult.Data as Record<string, unknown>)
         : {};
 
-    const logisticsMeta = {
-      ecpay_v2: {
-        merchant_trade_no: merchantTradeNo,
-        temp_selection: reply.data,
-        create_result: createData,
-        query_result: queryData,
-        pipeline_trans_code: createResult.TransCode,
-        pipeline_trans_msg: createResult.TransMsg,
-        query_trans_code: queryResult.TransCode,
-        query_trans_msg: queryResult.TransMsg,
-      },
+    const logisticsV2Meta = {
+      merchant_trade_no: merchantTradeNo,
+      temp_selection: reply.data,
+      create_result: createData,
+      query_result: queryData,
+      pipeline_trans_code: createResult.TransCode,
+      pipeline_trans_msg: createResult.TransMsg,
+      query_trans_code: queryResult.TransCode,
+      query_trans_msg: queryResult.TransMsg,
     };
     const deliverySource = {
       ...reply.data,
@@ -360,10 +364,7 @@ export async function POST(req: Request) {
         cvs_store_id: delivery.cvs_store_id,
         cvs_store_name: delivery.cvs_store_name,
         shipping_address: delivery.shipping_address,
-        metadata: {
-          ...((order.metadata as Record<string, unknown> | null) ?? {}),
-          logistics: logisticsMeta,
-        },
+        metadata: mergeOrderLogisticsV2Metadata(order, logisticsV2Meta),
         fulfillment_status: delivery.fulfillment_status,
         updated_at: new Date().toISOString(),
       })

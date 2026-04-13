@@ -1,5 +1,9 @@
 import { getAppUrl, getOrderForShipment, sanitizeEcpayGoodsName, sanitizeEcpayPersonName } from "@/lib/logistics-v2-shared";
 import {
+  normalizeEcpayLogisticsSubType,
+  normalizeEcpayLogisticsType,
+} from "@/lib/ecpay-logistics-codes";
+import {
   buildEcpayLogisticsV2Envelope,
   decryptEcpayLogisticsData,
   getEcpayLogisticsConfig,
@@ -28,12 +32,8 @@ async function runLogisticsSelection(req: Request): Promise<NextResponse> {
     return new NextResponse("ECPAY_LOGISTICS_SENDER_PROFILE_INCOMPLETE", { status: 500 });
   }
 
-  const logisticsTypeRaw = (searchParams.get("logisticsType")?.trim().toUpperCase() || "CVS") as string;
-  const logisticsType = logisticsTypeRaw === "HOME" ? "HOME" : "CVS";
-  const method = (
-    searchParams.get("method")?.trim() ||
-    (logisticsType === "HOME" ? "TCAT" : "UNIMARTC2C")
-  ).toUpperCase();
+  const logisticsType = normalizeEcpayLogisticsType(searchParams.get("logisticsType"));
+  const method = normalizeEcpayLogisticsSubType(searchParams.get("method"), logisticsType);
   const data = {
     TempLogisticsID: "0",
     GoodsAmount: goodsAmount,

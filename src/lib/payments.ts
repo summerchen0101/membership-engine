@@ -7,6 +7,7 @@ import {
   type EcpayCheckoutParams,
 } from "@/lib/ecpay";
 import { notifyOrderCreatedEmail } from "@/lib/notifications";
+import { getOrderEcpayMetadata, mergeOrderEcpayMetadata } from "@/lib/order-metadata";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { getOrderLineSnapshots, type Order } from "@/types/database";
 
@@ -124,9 +125,7 @@ export async function getOrderByMerchantTradeNo(merchantTradeNo: string): Promis
 }
 
 function getEcpayMetadata(order: Order): Record<string, unknown> {
-  return typeof order.metadata?.ecpay === "object" && order.metadata.ecpay
-    ? (order.metadata.ecpay as Record<string, unknown>)
-    : {};
+  return getOrderEcpayMetadata(order);
 }
 
 function hasOrderSuccessEmailSent(order: Order): boolean {
@@ -137,11 +136,7 @@ function hasOrderSuccessEmailSent(order: Order): boolean {
 async function persistOrderSuccessEmailSent(order: Order, sentAt: string): Promise<void> {
   const supabase = createServiceRoleClient();
   const metadata = {
-    ...(order.metadata ?? {}),
-    ecpay: {
-      ...getEcpayMetadata(order),
-      order_email_sent_at: sentAt,
-    },
+    ...mergeOrderEcpayMetadata(order, { order_email_sent_at: sentAt }),
   };
 
   const { error } = await supabase
@@ -239,14 +234,10 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
 
   const requestAt = new Date().toISOString();
   const nextMetadata = {
-    ...(order.metadata ?? {}),
-    ecpay: {
-      ...(typeof order.metadata?.ecpay === "object" && order.metadata.ecpay
-        ? (order.metadata.ecpay as Record<string, unknown>)
-        : {}),
+    ...mergeOrderEcpayMetadata(order, {
       merchant_trade_no: merchantTradeNo,
       last_checkout_at: requestAt,
-    },
+    }),
   };
   const { error } = await supabase
     .from("orders")
@@ -289,9 +280,7 @@ export async function markOrderPaidFromEcpay(payload: Record<string, string>): P
   const paidAt = new Date().toISOString();
   const callbackAt = new Date().toISOString();
   const nextMetadata = {
-    ...(order.metadata ?? {}),
-    ecpay: {
-      ...getEcpayMetadata(order),
+    ...mergeOrderEcpayMetadata(order, {
       merchant_trade_no: payload.MerchantTradeNo ?? null,
       trade_no: payload.TradeNo ?? null,
       rtn_code: payload.RtnCode ?? null,
@@ -300,7 +289,7 @@ export async function markOrderPaidFromEcpay(payload: Record<string, string>): P
       simulate_paid: payload.SimulatePaid ?? null,
       paid_at: paidAt,
       callback_payload: payload,
-    },
+    }),
   };
 
   const supabase = createServiceRoleClient();
@@ -352,9 +341,7 @@ export async function markOrderPaymentFailedFromEcpay(payload: Record<string, st
   if (order.payment_status === "paid") return;
 
   const nextMetadata = {
-    ...(order.metadata ?? {}),
-    ecpay: {
-      ...(typeof order.metadata?.ecpay === "object" && order.metadata.ecpay ? (order.metadata.ecpay as Record<string, unknown>) : {}),
+    ...mergeOrderEcpayMetadata(order, {
       merchant_trade_no: payload.MerchantTradeNo ?? order.merchant_trade_no ?? null,
       trade_no: payload.TradeNo ?? null,
       rtn_code: payload.RtnCode ?? null,
@@ -362,7 +349,7 @@ export async function markOrderPaymentFailedFromEcpay(payload: Record<string, st
       payment_date: payload.PaymentDate ?? null,
       callback_payload: payload,
       failed_at: new Date().toISOString(),
-    },
+    }),
   };
 
   const supabase = createServiceRoleClient();

@@ -4,6 +4,8 @@ import {
   hasCompletedEcpayLogisticsSelection,
   isHomeEcpayCommittedOnOrder,
 } from "@/lib/logistics-v2-shared";
+import { normalizeEcpayLogisticsSubType } from "@/lib/ecpay-logistics-codes";
+import { deriveShippingProfile } from "@/lib/shipping-profile";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import type { Order } from "@/types/database";
 import { redirect } from "next/navigation";
@@ -18,11 +20,12 @@ async function getPendingEcpayLogisticsRedirectPath(order: Order): Promise<strin
     return null;
   }
 
-  const hasCvsStore = Boolean(order.cvs_store_id && String(order.cvs_store_id).trim());
+  const shippingProfile = deriveShippingProfile(order);
+  const hasCvsStore = shippingProfile.hasCvsStore;
 
   let cvsPickup = false;
-  let cvsMethod = "UNIMARTC2C";
-  let homeMethod = "TCAT";
+  let cvsMethod = normalizeEcpayLogisticsSubType(null, "CVS");
+  let homeMethod = normalizeEcpayLogisticsSubType(null, "HOME");
   if (order.subscription_id) {
     const supabase = createServiceRoleClient();
     const { data: sub } = await supabase
@@ -36,22 +39,24 @@ async function getPendingEcpayLogisticsRedirectPath(order: Order): Promise<strin
       if (rec.type === "cvs_pickup") {
         cvsPickup = true;
         const st = rec.cvs_subtype;
-        if (typeof st === "string" && st.trim()) cvsMethod = st.trim().toUpperCase();
+        if (typeof st === "string" && st.trim()) cvsMethod = normalizeEcpayLogisticsSubType(st, "CVS");
       }
       const hm = rec.home_subtype ?? rec.carrier_subtype;
-      if (typeof hm === "string" && hm.trim()) homeMethod = hm.trim().toUpperCase();
+      if (typeof hm === "string" && hm.trim()) homeMethod = normalizeEcpayLogisticsSubType(hm, "HOME");
     }
   }
 
   const looksCvsOrder =
     cvsPickup ||
+    shippingProfile.logisticsType === "CVS" ||
     order.shipping_carrier === "ecpay_cvs" ||
     /C2C|CVS|UNIMART|FAMI|OKMART/i.test(order.shipping_method ?? "");
 
   const carrier = (order.shipping_carrier ?? "").toLowerCase();
   const looksHomeOrder =
     !looksCvsOrder &&
-    (order.shipping_method?.toLowerCase() === "home_delivery" ||
+    (shippingProfile.logisticsType === "HOME" ||
+      order.shipping_method?.toLowerCase() === "home_delivery" ||
       carrier === "tcat" ||
       carrier === "post" ||
       carrier === "ecpay_home");
@@ -64,7 +69,9 @@ async function getPendingEcpayLogisticsRedirectPath(order: Order): Promise<strin
     return buildEcpaySelectionRedirectPath(order.id, "CVS", cvsMethod, order.total_cents);
   }
   const homeLogisticsDone =
-    hasCompletedEcpayLogisticsSelection(order) || isHomeEcpayCommittedOnOrder(order);
+    hasCompletedEcpayLogisticsSelection(order) ||
+    isHomeEcpayCommittedOnOrder(order) ||
+    shippingProfile.hasHomeAddress;
   if (looksHomeOrder && !homeLogisticsDone) {
     return buildEcpaySelectionRedirectPath(order.id, "HOME", homeMethod, order.total_cents);
   }

@@ -1,4 +1,10 @@
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
+import {
+  type EcpayLogisticsSubType,
+  type EcpayLogisticsType,
+  normalizeEcpayLogisticsSubType,
+  normalizeEcpayLogisticsType,
+} from "@/lib/ecpay-logistics-codes";
 import type { Order } from "@/types/database";
 
 export function getAppUrl(): string {
@@ -83,16 +89,16 @@ export function isHomeEcpayCommittedOnOrder(order: Order): boolean {
 
 export function buildEcpaySelectionRedirectPath(
   orderId: string,
-  logisticsType: "CVS" | "HOME",
-  method: string,
+  logisticsTypeInput: EcpayLogisticsType | string,
+  subTypeInput: EcpayLogisticsSubType | string,
   totalCents: number,
 ): string {
   const goodsAmount = Math.max(1, Math.round(totalCents / 100));
-  const m =
-    method.trim().toUpperCase() || (logisticsType === "HOME" ? "TCAT" : "UNIMARTC2C");
+  const logisticsType = normalizeEcpayLogisticsType(logisticsTypeInput);
+  const logisticsSubType = normalizeEcpayLogisticsSubType(subTypeInput, logisticsType);
   const sp = new URLSearchParams({
     orderId,
-    method: m,
+    method: logisticsSubType,
     goodsAmount: String(goodsAmount),
     logisticsType,
   });

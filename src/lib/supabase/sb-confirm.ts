@@ -6,6 +6,7 @@ import {
   sbGetSubscriptionDetail,
 } from "@/lib/supabase/sb-subscriptions";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
+import { mergeOrderSubscriberInfoMetadata } from "@/lib/order-metadata";
 import { nowIso } from "@/lib/time";
 import type { GetSubscriptionConfirmPayload, PostSubscriptionConfirmBody } from "@/types/api";
 import type { Product } from "@/types/database";
@@ -252,7 +253,10 @@ export async function sbSubmitSubscriptionConfirm(
     if (userEmail) subscriberInfo.email = userEmail;
 
     const orderUpdate: Record<string, unknown> = {
-      metadata: { ...existingMeta, subscriber_info: subscriberInfo },
+      metadata: mergeOrderSubscriberInfoMetadata(
+        { metadata: existingMeta } as { metadata: Record<string, unknown> },
+        subscriberInfo,
+      ),
       updated_at: t,
     };
     // 收件人：以本頁（Step2）送出為準，覆寫開單時從 users 帶入的訂閱人預設值，綠界 selection 才會帶到「收件人」。

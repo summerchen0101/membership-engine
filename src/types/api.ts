@@ -5,6 +5,7 @@ import type {
   SubscriptionDetail,
   SubscriptionPlan,
 } from "./database";
+import type { EcpayCvsSubType } from "@/lib/ecpay-logistics-codes";
 
 export interface ApiErrorBody {
   error: string;
@@ -26,7 +27,7 @@ export interface PostSubscriptionBodyCheckout {
   email: string;
   address?: string;
   delivery_method?: "home_delivery" | "cvs_pickup";
-  cvs_subtype?: "UNIMARTC2C" | "FAMIC2C" | "OKMARTC2C" | null;
+  cvs_subtype?: EcpayCvsSubType | null;
   next_billing_at?: string;
 }
 

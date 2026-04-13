@@ -5,6 +5,10 @@ import { formatMoney } from "@/lib/format-money";
 import { centsToYuanInputValue, yuanToCents } from "@/lib/twd-money";
 import { addonUnitPriceCents } from "@/lib/product-pricing";
 import { buildEcpaySelectionRedirectPath } from "@/lib/logistics-v2-shared";
+import { deriveShippingProfileFromInput } from "@/lib/shipping-profile";
+import {
+  normalizeEcpayLogisticsSubType,
+} from "@/lib/ecpay-logistics-codes";
 import type { GetSubscriptionConfirmResponse } from "@/types/api";
 import type { Product } from "@/types/database";
 import Link from "next/link";
@@ -72,75 +76,56 @@ type OrderSummaryResponse = {
 };
 
 function logisticsLabel(summary: ConfirmedSummary): string {
-  const subtype = (
-    summary.logisticsSubtype ??
-    summary.preferredCvsSubtype ??
-    summary.shippingMethod ??
-    ""
-  ).toUpperCase();
-  if (subtype.includes("UNIMART")) return "7-ELEVEN";
-  if (subtype.includes("FAMI")) return "全家";
-  if (subtype.includes("OK")) return "OK";
-  if (subtype.includes("HILIFE")) return "萊爾富";
-  if (subtype.includes("TCAT")) return "黑貓";
-  if (subtype.includes("POST")) return "郵局";
-  return "—";
+  return deriveShippingProfileFromInput({
+    shippingCarrier: summary.shippingCarrier,
+    shippingMethod: summary.shippingMethod,
+    rawLogisticsType: summary.logisticsType,
+    rawLogisticsSubType: summary.logisticsSubtype ?? summary.preferredCvsSubtype,
+    cvsStoreId: summary.cvsStoreId,
+    shippingAddress: summary.shippingAddress,
+  }).shippingLabel;
 }
 
-function resolvedLogisticsSubtype(summary: ConfirmedSummary): string {
-  return (
-    summary.logisticsSubtype ??
-    summary.preferredCvsSubtype ??
-    summary.shippingMethod ??
-    ""
-  ).toUpperCase();
-}
-
-/** Canonical: is this a CVS pickup order?
- *  Prefer the raw LogisticsType="CVS" from ECPay; fall back to subtype string matching. */
-function isCvsType(summary: ConfirmedSummary): boolean {
-  if (summary.logisticsType)
-    return summary.logisticsType.toUpperCase() === "CVS";
-  // legacy fallback — no logisticsType stored on old orders
-  const subtype = resolvedLogisticsSubtype(summary);
-  return [
-    "FAMI",
-    "UNIMART",
-    "UNIMARTFREEZE",
-    "FAMIC2C",
-    "UNIMARTC2C",
-    "HILIFE",
-    "HILIFEC2C",
-    "OKMARTC2C",
-  ].some((key) => subtype.includes(key));
+function shippingProfileOf(summary: ConfirmedSummary) {
+  return deriveShippingProfileFromInput({
+    shippingCarrier: summary.shippingCarrier,
+    shippingMethod: summary.shippingMethod,
+    rawLogisticsType: summary.logisticsType,
+    rawLogisticsSubType: summary.logisticsSubtype ?? summary.preferredCvsSubtype,
+    cvsStoreId: summary.cvsStoreId,
+    shippingAddress: summary.shippingAddress,
+  });
 }
 
 /** 首購綠界流程：超商須有店號；宅配須有綠界回填的收件地址。 */
 function subscriptionFlowLogisticsComplete(summary: ConfirmedSummary): boolean {
-  if (Boolean(summary.cvsStoreId?.trim())) return true;
-  if (isCvsType(summary)) return false;
-  return Boolean(summary.shippingAddress?.trim());
+  const profile = shippingProfileOf(summary);
+  if (profile.hasCvsStore) return true;
+  if (profile.logisticsType === "CVS") return false;
+  return profile.hasHomeAddress;
 }
 
 function ecpayRetrySelectionParams(summary: ConfirmedSummary): {
   logisticsType: "CVS" | "HOME";
   method: string;
 } {
+  const profile = shippingProfileOf(summary);
   const cvsHint =
-    isCvsType(summary) ||
+    profile.logisticsType === "CVS" ||
     Boolean(summary.preferredCvsSubtype?.trim()) ||
     Boolean(summary.cvsStoreId?.trim()) ||
     /C2C|UNIMART|FAMI|OKMART|HILIFE|CVS/i.test(summary.shippingMethod ?? "");
   if (cvsHint) {
+    const logisticsType = "CVS" as const;
     return {
-      logisticsType: "CVS",
-      method: (summary.preferredCvsSubtype ?? "UNIMARTC2C").toUpperCase(),
+      logisticsType,
+      method: normalizeEcpayLogisticsSubType(summary.preferredCvsSubtype, logisticsType),
     };
   }
-  const st = (summary.logisticsSubtype ?? "").toUpperCase();
+  const logisticsType = "HOME" as const;
   return {
-    logisticsType: "HOME",
-    method: st.includes("POST") ? "POST" : "TCAT",
+    logisticsType,
+    method: normalizeEcpayLogisticsSubType(summary.logisticsSubtype, logisticsType),
   };
 }
 
@@ -151,19 +136,19 @@ function subscriptionIsCvsPickup(data: GetSubscriptionConfirmResponse): boolean 
 
 function ecpayCvsMethodFromSubscription(data: GetSubscriptionConfirmResponse): string {
   const d = data.subscription.metadata?.delivery;
-  if (!d || typeof d !== "object") return "UNIMARTC2C";
+  const logisticsType = "CVS" as const;
+  if (!d || typeof d !== "object") return normalizeEcpayLogisticsSubType(null, logisticsType);
   const st = (d as Record<string, unknown>).cvs_subtype;
-  if (typeof st === "string" && st.trim()) return st.trim().toUpperCase();
-  return "UNIMARTC2C";
+  return normalizeEcpayLogisticsSubType(typeof st === "string" ? st : null, logisticsType);
 }
 
 function ecpayHomeMethodFromSubscription(data: GetSubscriptionConfirmResponse): string {
   const d = data.subscription.metadata?.delivery;
-  if (!d || typeof d !== "object") return "TCAT";
+  const logisticsType = "HOME" as const;
+  if (!d || typeof d !== "object") return normalizeEcpayLogisticsSubType(null, logisticsType);
   const rec = d as Record<string, unknown>;
   const hm = rec.home_subtype ?? rec.carrier_subtype;
-  if (typeof hm === "string" && hm.trim()) return hm.trim().toUpperCase();
-  return "TCAT";
+  return normalizeEcpayLogisticsSubType(typeof hm === "string" ? hm : null, logisticsType);
 }
 
 const ECPAY_POPUP_FEATURES =
@@ -206,6 +191,7 @@ function SubscriptionStep3ReviewView({
   openEcpayInPopup: (path: string) => void;
   ecpayWaiting: boolean;
 }) {
+  const shippingProfile = shippingProfileOf(summary);
   const needsPayment = summary.paymentRequired && summary.orderId;
   const logisticsSelected = subscriptionFlowLogisticsComplete(summary);
   const readyToPay = needsPayment && logisticsSelected;
@@ -315,7 +301,7 @@ function SubscriptionStep3ReviewView({
           <div className="rounded-[20px] bg-[#faf7f2] px-5 py-4">
             {logisticsSelected ? (
               <p className="font-bold text-zinc-900">
-                {summary.cvsStoreId?.trim()
+                {shippingProfile.logisticsType === "CVS"
                   ? `超商取貨｜${logisticsLabel(summary)}`
                   : `宅配到府｜${logisticsLabel(summary)}`}
               </p>
@@ -841,6 +827,7 @@ export function SubscriptionConfirmClient({
   }
 
   if (confirmedSummary && !orderLandingPhase) {
+    const shippingProfile = shippingProfileOf(confirmedSummary);
     const needsPayment =
       confirmedSummary.paymentRequired && confirmedSummary.orderId;
     const logisticsSelected =
@@ -972,7 +959,7 @@ export function SubscriptionConfirmClient({
             <div className="rounded-[20px] bg-[#faf7f2] px-5 py-4">
               {logisticsSelected ? (
                 <p className="font-bold text-zinc-900">
-                  {confirmedSummary.cvsStoreId?.trim()
+                  {shippingProfile.logisticsType === "CVS"
                     ? `超商取貨｜${logisticsLabel(confirmedSummary)}`
                     : `宅配到府｜${logisticsLabel(confirmedSummary)}`}
                 </p>

@@ -1,4 +1,5 @@
 import { getOrderById } from "@/lib/payments";
+import { deriveShippingProfile } from "@/lib/shipping-profile";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { getOrderLineSnapshots } from "@/types/database";
 import { NextResponse } from "next/server";
@@ -54,9 +55,7 @@ export async function GET(
     const lines = getOrderLineSnapshots(order);
     const planLine = lines.find((line) => line.kind === "subscription_plan");
     const addonLines = lines.filter((line) => line.kind === "addon");
-    const logistics = (order.metadata?.logistics as Record<string, unknown> | undefined) ?? undefined;
-    const ecpayV2 = (logistics?.ecpay_v2 as Record<string, unknown> | undefined) ?? undefined;
-    const tempSelection = (ecpayV2?.temp_selection as Record<string, unknown> | undefined) ?? undefined;
+    const shippingProfile = deriveShippingProfile(order);
 
     const subscriberInfo = (order.metadata?.subscriber_info as Record<string, string> | undefined) ?? undefined;
     let subscriberEmail = subscriberInfo?.email?.trim() || null;
@@ -96,17 +95,9 @@ export async function GET(
       cvs_store_name: order.cvs_store_name,
       cvs_store_address: order.cvs_store_address,
       preferred_cvs_subtype:
-        typeof tempSelection?.LogisticsSubType === "string"
-          ? tempSelection.LogisticsSubType
-          : order.shipping_method?.toUpperCase() ?? null,
-      logistics_subtype:
-        typeof tempSelection?.LogisticsSubType === "string"
-          ? tempSelection.LogisticsSubType
-          : order.shipping_method?.toUpperCase() ?? null,
-      logistics_type:
-        typeof tempSelection?.LogisticsType === "string"
-          ? tempSelection.LogisticsType.toUpperCase()
-          : null,
+        shippingProfile.logisticsType === "CVS" ? shippingProfile.logisticsSubType : null,
+      logistics_subtype: shippingProfile.logisticsSubType,
+      logistics_type: shippingProfile.logisticsType,
     });
   } catch (error) {
     const sanitized = sanitizeSummaryError(error);
