@@ -6,7 +6,7 @@ import {
 } from "@/lib/ecpay-logistics";
 import { NextResponse } from "next/server";
 
-export async function GET(req: Request) {
+async function runLogisticsSelection(req: Request): Promise<NextResponse> {
   const { searchParams } = new URL(req.url);
   const orderId = searchParams.get("orderId")?.trim();
   const goodsAmount = Math.min(20000, Math.max(1, Number(searchParams.get("goodsAmount") || "19999")));
@@ -28,7 +28,12 @@ export async function GET(req: Request) {
     return new NextResponse("ECPAY_LOGISTICS_SENDER_PROFILE_INCOMPLETE", { status: 500 });
   }
 
-  const method = (searchParams.get("method")?.trim() || "UNIMARTC2C").toUpperCase();
+  const logisticsTypeRaw = (searchParams.get("logisticsType")?.trim().toUpperCase() || "CVS") as string;
+  const logisticsType = logisticsTypeRaw === "HOME" ? "HOME" : "CVS";
+  const method = (
+    searchParams.get("method")?.trim() ||
+    (logisticsType === "HOME" ? "TCAT" : "UNIMARTC2C")
+  ).toUpperCase();
   const data = {
     TempLogisticsID: "0",
     GoodsAmount: goodsAmount,
@@ -45,7 +50,7 @@ export async function GET(req: Request) {
     ReceiverPhone: order.recipient_phone ?? "",
     ReceiverName: sanitizeEcpayPersonName(order.recipient_name, "會員"),
     SenderCellPhone: config.senderCellPhone,
-    LogisticsType: "CVS",
+    LogisticsType: logisticsType,
     LogisticsSubType: method,
   };
 
@@ -53,6 +58,7 @@ export async function GET(req: Request) {
   console.info("[ecpay][logistics][v2][selection] payload", {
     at: new Date().toISOString(),
     orderId,
+    logisticsType,
     method,
     envelope,
   });
@@ -106,4 +112,13 @@ export async function GET(req: Request) {
   return new NextResponse(text, {
     headers: { "Content-Type": "text/html; charset=utf-8" },
   });
+}
+
+export async function GET(req: Request) {
+  return runLogisticsSelection(req);
+}
+
+/** 防禦：若上游以 POST 導向此 URL（例如誤設回跳），與 GET 相同處理，避免 405。 */
+export async function POST(req: Request) {
+  return runLogisticsSelection(req);
 }

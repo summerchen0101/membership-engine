@@ -77,12 +77,24 @@ function buildOrderCreatedEmail(input: {
   createdAt: string;
   linesText: string;
   linesHtml: string;
-  shippingText?: string | null;   // e.g. "宅配（黑貓）／ 台北市..."  or "7-ELEVEN 超商取貨 ／ 大安門市"
-  shippingHtml?: string | null;   // pre-rendered HTML block (optional)
+  shippingText?: string | null;
+  shippingHtml?: string | null;
+  subscriberName?: string | null;
+  subscriberPhone?: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
 }): { subject: string; text: string; html: string } {
   const orderCode = input.orderId.slice(0, 8).toUpperCase();
   const subject = `Nuts & Co. 訂購確認 #${orderCode}`;
   const shippingLine = input.shippingText ? `配送方式：${input.shippingText}` : "";
+  const subscriberLines = [
+    input.subscriberName ? `訂閱人姓名：${input.subscriberName}` : "",
+    input.subscriberPhone ? `訂閱人電話：${input.subscriberPhone}` : "",
+  ].filter(Boolean);
+  const recipientLines = [
+    input.recipientName ? `收件人姓名：${input.recipientName}` : "",
+    input.recipientPhone ? `收件人電話：${input.recipientPhone}` : "",
+  ].filter(Boolean);
   const text = [
     `${input.displayName} 您好，`,
     "",
@@ -91,6 +103,8 @@ function buildOrderCreatedEmail(input: {
     `建立時間：${input.createdAt}`,
     `總金額：${input.total}`,
     ...(shippingLine ? [shippingLine] : []),
+    ...(subscriberLines.length ? ["", ...subscriberLines] : []),
+    ...(recipientLines.length ? ["", ...recipientLines] : []),
     "",
     input.linesText,
     "",
@@ -140,6 +154,21 @@ function buildOrderCreatedEmail(input: {
             <div style="margin-top:22px;padding:18px;border-radius:20px;background:#f0faf5;border:1px solid #d4eddf;">
               <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#4a7a5c;">SHIPPING</div>
               ${input.shippingHtml}
+            </div>` : ""}
+
+            ${(input.subscriberName || input.subscriberPhone || input.recipientName || input.recipientPhone) ? `
+            <div style="margin-top:22px;padding:18px;border-radius:20px;background:#f5f3ff;border:1px solid #ddd6fe;">
+              <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#6351dc;">CONTACT</div>
+              ${input.subscriberName || input.subscriberPhone ? `
+              <p style="margin:10px 0 0;font-size:13px;font-weight:700;color:#1f2937;">訂閱人</p>
+              ${input.subscriberName ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">姓名：${escapeHtml(input.subscriberName)}</p>` : ""}
+              ${input.subscriberPhone ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">電話：${escapeHtml(input.subscriberPhone)}</p>` : ""}
+              ` : ""}
+              ${(input.recipientName || input.recipientPhone) && (input.recipientName !== input.subscriberName || input.recipientPhone !== input.subscriberPhone) ? `
+              <p style="margin:12px 0 0;font-size:13px;font-weight:700;color:#1f2937;">收件人</p>
+              ${input.recipientName ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">姓名：${escapeHtml(input.recipientName)}</p>` : ""}
+              ${input.recipientPhone ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">電話：${escapeHtml(input.recipientPhone)}</p>` : ""}
+              ` : (input.subscriberName || input.subscriberPhone) ? `<p style="margin:4px 0 0;font-size:12px;color:#8a8175;">（收件人同訂閱人）</p>` : ""}
             </div>` : ""}
 
             <div style="margin-top:22px;padding:18px;border-radius:20px;background:#faf7f2;border:1px solid #eee7db;">
@@ -248,6 +277,12 @@ const CVS_SUBTYPE_LABELS: Record<string, string> = {
   okmartc2c: "OK 超商",
 };
 
+function formatCvsShippingLabel(subtypeLabel: string): string {
+  const base = subtypeLabel.trim();
+  if (!base) return "超商取貨";
+  return base.includes("超商取貨") ? base : `${base} 超商取貨`;
+}
+
 function buildShippingInfo(order: Order): { text: string; html: string } | null {
   const carrier = order.shipping_carrier ?? "";
   const method = order.shipping_method ?? "";
@@ -255,7 +290,7 @@ function buildShippingInfo(order: Order): { text: string; html: string } | null 
   if (!carrier && !method) return null;
 
   const isHome = method === "home_delivery" || carrier === "tcat" || carrier === "post" || carrier === "ecpay_home";
-  const isCvs = carrier === "ecpay_cvs" || (!isHome && method && method !== "home_delivery");
+  const isCvs = carrier === "ecpay_cvs";
 
   if (isHome) {
     const label = CARRIER_LABELS[carrier] ?? "宅配";
@@ -270,6 +305,7 @@ function buildShippingInfo(order: Order): { text: string; html: string } | null 
 
   if (isCvs) {
     const subtypeLabel = CVS_SUBTYPE_LABELS[method.toLowerCase()] ?? "超商取貨";
+    const primaryLabel = formatCvsShippingLabel(subtypeLabel);
     const storeName = order.cvs_store_name ?? "";
     const storeId = order.cvs_store_id ?? "";
     const storeAddress = order.cvs_store_address ?? "";
@@ -280,7 +316,7 @@ function buildShippingInfo(order: Order): { text: string; html: string } | null 
       storeAddress ? storeAddress : "",
     ].filter(Boolean).join(" ／ ");
     const html = `
-      <p style="margin:10px 0 0;font-size:14px;color:#2d6a4f;font-weight:700;">${escapeHtml(subtypeLabel)} 超商取貨</p>
+      <p style="margin:10px 0 0;font-size:14px;color:#2d6a4f;font-weight:700;">${escapeHtml(primaryLabel)}</p>
       ${storeName ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">門市：${escapeHtml(storeName)}${storeId ? `（代碼：${escapeHtml(storeId)}）` : ""}</p>` : ""}
       ${storeAddress ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">${escapeHtml(storeAddress)}</p>` : ""}
     `;
@@ -320,6 +356,7 @@ export async function notifyOrderCreatedEmail(input: {
   const displayName =
     user?.display_name?.trim() || input.order.recipient_name?.trim() || to;
   const shipping = buildShippingInfo(input.order);
+  const subscriberInfo = (input.order.metadata?.subscriber_info as Record<string, string> | undefined) ?? undefined;
   const payload = buildOrderCreatedEmail({
     displayName,
     orderId: input.order.id,
@@ -329,6 +366,10 @@ export async function notifyOrderCreatedEmail(input: {
     linesHtml: orderLinesToHtml(input.lines, input.order.currency),
     shippingText: shipping?.text ?? null,
     shippingHtml: shipping?.html ?? null,
+    subscriberName: subscriberInfo?.name ?? null,
+    subscriberPhone: subscriberInfo?.phone ?? null,
+    recipientName: input.order.recipient_name ?? null,
+    recipientPhone: input.order.recipient_phone ?? null,
   });
 
   await sendEmail({ to, ...payload });

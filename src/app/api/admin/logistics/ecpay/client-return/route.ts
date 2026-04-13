@@ -1,11 +1,12 @@
 import { decryptEcpayLogisticsData, getEcpayLogisticsConfig, postEcpayLogisticsV2Json } from "@/lib/ecpay-logistics";
+import { buildEcpayBrowserReturnHtml, toAbsoluteAppUrl } from "@/lib/ecpay-browser-return";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { generateMerchantTradeNo } from "@/lib/ecpay";
 import type { Order } from "@/types/database";
 import { NextResponse } from "next/server";
 
 function redirectHtml(target: string) {
-  return `<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>物流處理中</title></head><body><script>location.replace(${JSON.stringify(target)});</script></body></html>`;
+  return buildEcpayBrowserReturnHtml(toAbsoluteAppUrl(target));
 }
 
 /** Prefer explicit `returnTo` (internal path only); else subscription confirm when linked; else admin order. */
@@ -20,6 +21,13 @@ function resolveRedirectUrl(
     return `/subscription/confirm?subscriptionId=${encodeURIComponent(orderRow.subscription_id)}&orderId=${encodeURIComponent(orderId)}`;
   }
   return `/admin/orders/${encodeURIComponent(orderId)}`;
+}
+
+/** 綠界選完物流後導回確認頁時帶上，避免 RSC 讀到舊訂單又 redirect 回綠界表單造成迴圈。 */
+function withLogisticsDoneQuery(target: string): string {
+  if (!target.startsWith("/subscription/confirm")) return target;
+  const sep = target.includes("?") ? "&" : "?";
+  return `${target}${sep}logisticsDone=1`;
 }
 
 async function parseClientReply(req: Request): Promise<{ merchantId: string; rpHeader?: unknown; transCode?: number; transMsg?: string; data: Record<string, unknown> }> {
@@ -105,17 +113,64 @@ function toNullableString(value: unknown): string | null {
   return text ? text : null;
 }
 
+function readReplyField(replyData: Record<string, unknown>, keys: string[]): string | null {
+  for (const key of keys) {
+    if (key in replyData) {
+      const v = toNullableString(replyData[key]);
+      if (v) return v;
+    }
+  }
+  return null;
+}
+
 function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
-  const logisticsType = String(replyData.LogisticsType ?? "").toUpperCase();
-  const logisticsSubType = toNullableString(replyData.LogisticsSubType);
-  const receiverName = toNullableString(replyData.ReceiverName) ?? order.recipient_name ?? null;
+  const logisticsSubType = readReplyField(replyData, [
+    "LogisticsSubType",
+    "logisticsSubType",
+    "logistics_sub_type",
+    "SubType",
+  ]);
+  const rawLogisticsType = readReplyField(replyData, [
+    "LogisticsType",
+    "logisticsType",
+    "logistics_type",
+    "Type",
+  ]);
+  const inferredType =
+    rawLogisticsType?.toUpperCase() ||
+    (/(TCAT|POST)/i.test(logisticsSubType ?? "") ? "HOME" : "");
+  const logisticsType = inferredType.toUpperCase();
+  const receiverName =
+    readReplyField(replyData, ["ReceiverName", "receiverName", "receiver_name"]) ??
+    order.recipient_name ??
+    null;
   const receiverPhone =
-    toNullableString(replyData.ReceiverCellphone) ??
-    toNullableString(replyData.ReceiverCellPhone) ??
-    toNullableString(replyData.ReceiverPhone) ??
+    readReplyField(replyData, [
+      "ReceiverCellphone",
+      "ReceiverCellPhone",
+      "ReceiverMobile",
+      "ReceiverPhone",
+      "receiverCellphone",
+      "receiverCellPhone",
+      "receiverMobile",
+      "receiverPhone",
+      "receiver_phone",
+    ]) ??
     order.recipient_phone ??
     null;
-  const receiverAddress = toNullableString(replyData.ReceiverAddress) ?? order.shipping_address ?? null;
+  const receiverAddress =
+    readReplyField(replyData, [
+      "ReceiverAddress",
+      "ReceiverAddressDetail",
+      "ReceiverAddr",
+      "receiverAddress",
+      "receiver_address",
+      "receiverAddr",
+      "ReceiverStoreAddr",
+      "ReceiverStoreAddress",
+    ]) ??
+    order.shipping_address ??
+    null;
 
   if (logisticsType === "HOME") {
     // Map LogisticsSubType to a readable carrier identifier:
@@ -226,7 +281,7 @@ export async function POST(req: Request) {
     },
   };
 
-  await supabase
+  const { error: initialMetaError } = await supabase
     .from("orders")
     .update({
       metadata: {
@@ -240,78 +295,133 @@ export async function POST(req: Request) {
     })
     .eq("id", orderId);
 
-  const createResult = await postEcpayLogisticsV2Json<{ RtnCode: number; RtnMsg: string; LogisticsID?: string }>(
-    getEcpayLogisticsConfig().createByTempTradeUrl,
-    {
-      TempLogisticsID: tempLogisticsId,
-      MerchantTradeNo: merchantTradeNo,
-    },
-  );
-
-  const queryResult = await postEcpayLogisticsV2Json<Record<string, unknown>>(
-    getEcpayLogisticsConfig().queryV2Url,
-    {
-      MerchantID: getEcpayLogisticsConfig().merchantId,
-      MerchantTradeNo: merchantTradeNo,
-    },
-  );
-
-  const logisticsMeta = {
-    ecpay_v2: {
-      merchant_trade_no: merchantTradeNo,
-      temp_selection: reply.data,
-      create_result: createResult.Data,
-      query_result: queryResult.Data,
-    },
-  };
-  const deliverySource = {
-    ...reply.data,
-    ...queryResult.Data,
-  };
-  const delivery = normalizeDelivery(deliverySource, order);
-
-  await supabase
-    .from("orders")
-    .update({
-      shipping_carrier: delivery.shipping_carrier,
-      shipping_method: delivery.shipping_method,
-      shipment_no: String(queryResult.Data.ShipmentNo ?? "") || null,
-      tracking_number:
-        String(queryResult.Data.CVSPaymentNo ?? queryResult.Data.ShipmentNo ?? "") || null,
-      recipient_name: delivery.recipient_name,
-      recipient_phone: delivery.recipient_phone,
-      cvs_store_id: delivery.cvs_store_id,
-      cvs_store_name: delivery.cvs_store_name,
-      shipping_address: delivery.shipping_address,
-      metadata: {
-        ...((order.metadata as Record<string, unknown> | null) ?? {}),
-        logistics: logisticsMeta,
-      },
-      fulfillment_status: delivery.fulfillment_status,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", orderId);
-
-  if (order.subscription_id) {
-    const { data: subscriptionRow } = await supabase
-      .from("subscriptions")
-      .select("metadata")
-      .eq("id", order.subscription_id)
-      .maybeSingle();
-    const subscriptionMetadata = ((subscriptionRow as { metadata?: Record<string, unknown> | null } | null)?.metadata ?? {}) as Record<string, unknown>;
-    await supabase
-      .from("subscriptions")
-      .update({
-        metadata: {
-          ...subscriptionMetadata,
-          delivery: delivery.delivery_metadata,
-        },
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", order.subscription_id);
+  if (initialMetaError) {
+    console.error("[ecpay][logistics][v2][client-return] initial metadata update failed", {
+      at: new Date().toISOString(),
+      orderId,
+      error: initialMetaError.message,
+    });
+    return new NextResponse(redirectHtml(redirectUrl), {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
   }
 
-  return new NextResponse(redirectHtml(redirectUrl), {
-    headers: { "Content-Type": "text/html; charset=utf-8" },
-  });
+  try {
+    const logisticsCfg = getEcpayLogisticsConfig();
+    const createResult = await postEcpayLogisticsV2Json<{ RtnCode: number; RtnMsg: string; LogisticsID?: string }>(
+      logisticsCfg.createByTempTradeUrl,
+      {
+        TempLogisticsID: tempLogisticsId,
+        MerchantTradeNo: merchantTradeNo,
+      },
+    );
+
+    const queryResult = await postEcpayLogisticsV2Json<Record<string, unknown>>(logisticsCfg.queryV2Url, {
+      MerchantID: logisticsCfg.merchantId,
+      MerchantTradeNo: merchantTradeNo,
+    });
+
+    const createData =
+      createResult.Data && typeof createResult.Data === "object"
+        ? (createResult.Data as Record<string, unknown>)
+        : {};
+    const queryData =
+      queryResult.Data && typeof queryResult.Data === "object"
+        ? (queryResult.Data as Record<string, unknown>)
+        : {};
+
+    const logisticsMeta = {
+      ecpay_v2: {
+        merchant_trade_no: merchantTradeNo,
+        temp_selection: reply.data,
+        create_result: createData,
+        query_result: queryData,
+        pipeline_trans_code: createResult.TransCode,
+        pipeline_trans_msg: createResult.TransMsg,
+        query_trans_code: queryResult.TransCode,
+        query_trans_msg: queryResult.TransMsg,
+      },
+    };
+    const deliverySource = {
+      ...reply.data,
+      ...queryData,
+    };
+    const delivery = normalizeDelivery(deliverySource, order);
+
+    const { error: finalUpdateError } = await supabase
+      .from("orders")
+      .update({
+        shipping_carrier: delivery.shipping_carrier,
+        shipping_method: delivery.shipping_method,
+        shipment_no: String(queryData.ShipmentNo ?? "") || null,
+        tracking_number: String(queryData.CVSPaymentNo ?? queryData.ShipmentNo ?? "") || null,
+        recipient_name: delivery.recipient_name,
+        recipient_phone: delivery.recipient_phone,
+        cvs_store_id: delivery.cvs_store_id,
+        cvs_store_name: delivery.cvs_store_name,
+        shipping_address: delivery.shipping_address,
+        metadata: {
+          ...((order.metadata as Record<string, unknown> | null) ?? {}),
+          logistics: logisticsMeta,
+        },
+        fulfillment_status: delivery.fulfillment_status,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", orderId);
+
+    if (finalUpdateError) {
+      console.error("[ecpay][logistics][v2][client-return] final order update failed", {
+        at: new Date().toISOString(),
+        orderId,
+        error: finalUpdateError.message,
+      });
+      return new NextResponse(redirectHtml(redirectUrl), {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+
+    if (order.subscription_id) {
+      const { data: subscriptionRow } = await supabase
+        .from("subscriptions")
+        .select("metadata")
+        .eq("id", order.subscription_id)
+        .maybeSingle();
+      const subscriptionMetadata = ((subscriptionRow as { metadata?: Record<string, unknown> | null } | null)
+        ?.metadata ?? {}) as Record<string, unknown>;
+      const { error: subErr } = await supabase
+        .from("subscriptions")
+        .update({
+          metadata: {
+            ...subscriptionMetadata,
+            delivery: delivery.delivery_metadata,
+          },
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", order.subscription_id);
+      if (subErr) {
+        console.error("[ecpay][logistics][v2][client-return] subscription metadata update failed", {
+          at: new Date().toISOString(),
+          orderId,
+          subscriptionId: order.subscription_id,
+          error: subErr.message,
+        });
+      }
+    }
+
+    return new NextResponse(redirectHtml(withLogisticsDoneQuery(redirectUrl)), {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  } catch (error) {
+    console.error("[ecpay][logistics][v2][client-return] create/query pipeline failed", {
+      at: new Date().toISOString(),
+      orderId,
+      merchantTradeNo,
+      tempLogisticsId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    /** 已寫入 temp_selection；導回確認頁但不帶 logisticsDone，避免略過重試。 */
+    return new NextResponse(redirectHtml(redirectUrl), {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  }
 }

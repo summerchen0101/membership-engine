@@ -197,11 +197,26 @@ export async function postEcpayLogisticsV2Json<T = Record<string, unknown>>(
   } catch {
     throw new Error(`ECPAY_LOGISTICS_V2_PARSE_ERROR:${text}`);
   }
+  const rawData = parsed.Data;
+  if (rawData == null || String(rawData).trim() === "") {
+    throw new Error(
+      `ECPAY_LOGISTICS_V2_EMPTY_DATA:TransCode=${parsed.TransCode},TransMsg=${parsed.TransMsg}`,
+    );
+  }
+  let decrypted: T;
+  try {
+    decrypted = decryptEcpayLogisticsData<T>(String(rawData));
+  } catch (e) {
+    const hint = e instanceof Error ? e.message : String(e);
+    throw new Error(
+      `ECPAY_LOGISTICS_V2_DECRYPT_FAILED:TransCode=${parsed.TransCode},TransMsg=${parsed.TransMsg},inner=${hint}`,
+    );
+  }
   return {
     MerchantID: parsed.MerchantID,
     RpHeader: parsed.RpHeader,
     TransCode: parsed.TransCode,
     TransMsg: parsed.TransMsg,
-    Data: decryptEcpayLogisticsData<T>(parsed.Data),
+    Data: decrypted,
   };
 }

@@ -51,6 +51,21 @@ export async function sbGetSubscriptionConfirmPayload(
     };
   });
 
+  const userId = (detail.subscription as { user_id?: string }).user_id;
+  let userDisplayName: string | null = null;
+  let userPhone: string | null = null;
+  let userEmail: string | null = null;
+  if (userId) {
+    const { data: userRow } = await supabase
+      .from("users")
+      .select("display_name, phone, email")
+      .eq("id", userId)
+      .maybeSingle();
+    userDisplayName = (userRow?.display_name as string | null) ?? null;
+    userPhone = (userRow?.phone as string | null) ?? null;
+    userEmail = (userRow?.email as string | null) ?? null;
+  }
+
   return {
     subscription: detail.subscription,
     plan: detail.plan,
@@ -65,6 +80,9 @@ export async function sbGetSubscriptionConfirmPayload(
     available_credit_cents: balance,
     addon_products,
     existing_addons,
+    user_display_name: userDisplayName,
+    user_phone: userPhone,
+    user_email: userEmail,
   };
 }
 
@@ -209,6 +227,39 @@ export async function sbSubmitSubscriptionConfirm(
   });
   if (firstOrderResult && firstOrderResult.outcome !== "billed" && firstOrderResult.outcome !== "skipped_duplicate_order") {
     throw new Error(firstOrderResult.message ?? `FIRST_ORDER_BILLING_${firstOrderResult.outcome}`);
+  }
+
+  // 儲存訂閱人 & 收件人資訊到 order
+  if (firstOrderResult?.order_id && (body.subscriber_name || body.subscriber_phone || body.recipient_name || body.recipient_phone)) {
+    const orderId = firstOrderResult.order_id;
+    const { data: existingOrder } = await supabase
+      .from("orders")
+      .select("metadata, recipient_name, recipient_phone")
+      .eq("id", orderId)
+      .maybeSingle();
+
+    const existingMeta = ((existingOrder as { metadata?: Record<string, unknown> | null } | null)?.metadata ?? {}) as Record<string, unknown>;
+    const { data: subUserRow } = await supabase
+      .from("users")
+      .select("email")
+      .eq("id", userId)
+      .maybeSingle();
+    const userEmail = (subUserRow?.email as string | null)?.trim() || "";
+
+    const subscriberInfo: Record<string, string> = {};
+    if (body.subscriber_name) subscriberInfo.name = body.subscriber_name;
+    if (body.subscriber_phone) subscriberInfo.phone = body.subscriber_phone;
+    if (userEmail) subscriberInfo.email = userEmail;
+
+    const orderUpdate: Record<string, unknown> = {
+      metadata: { ...existingMeta, subscriber_info: subscriberInfo },
+      updated_at: t,
+    };
+    // 收件人：以本頁（Step2）送出為準，覆寫開單時從 users 帶入的訂閱人預設值，綠界 selection 才會帶到「收件人」。
+    if (body.recipient_name) orderUpdate.recipient_name = body.recipient_name;
+    if (body.recipient_phone) orderUpdate.recipient_phone = body.recipient_phone;
+
+    await supabase.from("orders").update(orderUpdate).eq("id", orderId);
   }
 
   return {

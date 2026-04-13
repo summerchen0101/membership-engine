@@ -41,7 +41,6 @@ export async function POST(req: Request) {
 
     if (!("user_id" in body) || !body.user_id) {
       return NextResponse.json(
-        { error: "Provide checkout fields (name, email, phone, delivery_method) or user_id" },
         { error: "Provide checkout fields (name, email, phone) or user_id" },
         { status: 400 },
       );

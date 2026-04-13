@@ -120,7 +120,7 @@ export function SubscribeForm({ selectedPlanId, selectedPlanName }: SubscribeFor
         {errors.email ? <p className="mt-1 text-sm text-red-600">{errors.email}</p> : null}
       </div>
       <div className="rounded-[22px] border border-dashed border-[#d9d1c4] bg-[#faf7f2] px-4 py-4 text-sm text-zinc-500">
-        送出訂單後，會直接帶你前往綠界選擇配送方式與收件資訊。
+        完成後將進入加購與收件步驟，之後再前往綠界選擇配送方式。
       </div>
 
       {errors.plan_id ? <p className="text-sm text-red-600">{errors.plan_id}</p> : null}
@@ -131,7 +131,7 @@ export function SubscribeForm({ selectedPlanId, selectedPlanName }: SubscribeFor
         disabled={loading}
         className="w-full rounded-full bg-[#6351dc] py-4 text-base font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:opacity-60"
       >
-        {loading ? "處理中…" : "立即訂閱"}
+        {loading ? "處理中…" : "下一步"}
       </button>
     </form>
   );

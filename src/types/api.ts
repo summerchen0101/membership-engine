@@ -84,6 +84,14 @@ export interface PostSubscriptionConfirmBody {
   subscription_id: string;
   cycle_id: string;
   addons: PostSubscriptionConfirmAddonInput[];
+  /** 訂閱人姓名（儲存於 order.metadata.subscriber_info） */
+  subscriber_name?: string;
+  /** 訂閱人電話（儲存於 order.metadata.subscriber_info） */
+  subscriber_phone?: string;
+  /** 收件人姓名（儲存於 order.recipient_name；若與訂閱人相同，前端帶相同值） */
+  recipient_name?: string;
+  /** 收件人電話（儲存於 order.recipient_phone） */
+  recipient_phone?: string;
 }
 
 export interface GetSubscriptionConfirmResponse {
@@ -96,6 +104,12 @@ export interface GetSubscriptionConfirmResponse {
   available_credit_cents: number;
   addon_products: Product[];
   existing_addons: { product_id: string; quantity: number; credit_used_cents: number }[];
+  /** 從 users.display_name 帶來，供 confirm 頁面 pre-fill 訂閱人姓名 */
+  user_display_name?: string | null;
+  /** 從 users.phone 帶來，供 confirm 頁面 pre-fill 訂閱人電話 */
+  user_phone?: string | null;
+  /** 從 users.email 帶來，供 confirm 頁面顯示訂閱人信箱 */
+  user_email?: string | null;
 }
 
 /** Same shape as `GetSubscriptionConfirmResponse` — used by confirm service / Supabase layer. */

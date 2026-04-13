@@ -111,7 +111,7 @@ export async function getOrderById(orderId: string): Promise<Order | null> {
   };
 }
 
-async function getOrderByMerchantTradeNo(merchantTradeNo: string): Promise<Order | null> {
+export async function getOrderByMerchantTradeNo(merchantTradeNo: string): Promise<Order | null> {
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from("orders")
@@ -219,8 +219,8 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
     TradeDesc: "SubscriptionOrder",
     ItemName: orderItemName(order),
     ReturnURL: `${origin}/api/payments/ecpay/return`,
-    // Client-side redirect after payment — lets the result page trigger fallback email
-    OrderResultURL: `${origin}/payment/result?orderId=${encodeURIComponent(orderId)}`,
+    // 綠界以 POST 呼叫；需 API route（RSC 頁面不支援 POST → 405）。HTML 回應可關閉金流子視窗並導回主視窗。
+    OrderResultURL: `${origin}/api/payments/ecpay/order-result`,
     ChoosePayment: "ALL",
     EncryptType: "1",
   };

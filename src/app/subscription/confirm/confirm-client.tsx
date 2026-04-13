@@ -4,10 +4,11 @@ import { billingIntervalLabel } from "@/lib/admin-ui-labels";
 import { formatMoney } from "@/lib/format-money";
 import { centsToYuanInputValue, yuanToCents } from "@/lib/twd-money";
 import { addonUnitPriceCents } from "@/lib/product-pricing";
+import { buildEcpaySelectionRedirectPath } from "@/lib/logistics-v2-shared";
 import type { GetSubscriptionConfirmResponse } from "@/types/api";
 import type { Product } from "@/types/database";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 function listPriceCents(p: Product): number | null {
   const raw = p.metadata?.list_price_cents;
@@ -35,6 +36,12 @@ type ConfirmedSummary = {
   recipientName?: string | null;
   recipientPhone?: string | null;
   preferredCvsSubtype?: string | null;
+  /** 訂閱人姓名 */
+  subscriberName?: string | null;
+  /** 訂閱人電話 */
+  subscriberPhone?: string | null;
+  /** 訂閱人電子郵件 */
+  subscriberEmail?: string | null;
 };
 
 type OrderSummaryResponse = {
@@ -59,6 +66,9 @@ type OrderSummaryResponse = {
   cvs_store_name: string | null;
   cvs_store_address: string | null;
   preferred_cvs_subtype: string | null;
+  subscriber_name?: string | null;
+  subscriber_phone?: string | null;
+  subscriber_email?: string | null;
 };
 
 function logisticsLabel(summary: ConfirmedSummary): string {
@@ -89,60 +99,322 @@ function resolvedLogisticsSubtype(summary: ConfirmedSummary): string {
 /** Canonical: is this a CVS pickup order?
  *  Prefer the raw LogisticsType="CVS" from ECPay; fall back to subtype string matching. */
 function isCvsType(summary: ConfirmedSummary): boolean {
-  if (summary.logisticsType) return summary.logisticsType.toUpperCase() === "CVS";
+  if (summary.logisticsType)
+    return summary.logisticsType.toUpperCase() === "CVS";
   // legacy fallback — no logisticsType stored on old orders
   const subtype = resolvedLogisticsSubtype(summary);
   return [
-    "FAMI", "UNIMART", "UNIMARTFREEZE",
-    "FAMIC2C", "UNIMARTC2C",
-    "HILIFE", "HILIFEC2C", "OKMARTC2C",
+    "FAMI",
+    "UNIMART",
+    "UNIMARTFREEZE",
+    "FAMIC2C",
+    "UNIMARTC2C",
+    "HILIFE",
+    "HILIFEC2C",
+    "OKMARTC2C",
   ].some((key) => subtype.includes(key));
 }
 
-/** Canonical: is this a home delivery order?
- *  Prefer the raw LogisticsType="HOME" from ECPay; fall back to subtype/carrier matching. */
-function isHomeType(summary: ConfirmedSummary): boolean {
-  if (summary.logisticsType) return summary.logisticsType.toUpperCase() === "HOME";
-  // legacy fallback
-  const subtype = resolvedLogisticsSubtype(summary);
-  return subtype.includes("POST") || subtype.includes("TCAT");
+/** 首購綠界流程：超商須有店號；宅配須有綠界回填的收件地址。 */
+function subscriptionFlowLogisticsComplete(summary: ConfirmedSummary): boolean {
+  if (Boolean(summary.cvsStoreId?.trim())) return true;
+  if (isCvsType(summary)) return false;
+  return Boolean(summary.shippingAddress?.trim());
 }
 
-// Keep old names as thin aliases so nothing else in this file breaks
-function isCvsSubtype(summary: ConfirmedSummary): boolean { return isCvsType(summary); }
-function isHomeSubtype(summary: ConfirmedSummary): boolean { return isHomeType(summary); }
-
-function isCvsSelectionCompleted(summary: ConfirmedSummary): boolean {
-  if (isHomeType(summary)) return false;
-  return isCvsType(summary) || Boolean(summary.cvsStoreId);
+function ecpayRetrySelectionParams(summary: ConfirmedSummary): {
+  logisticsType: "CVS" | "HOME";
+  method: string;
+} {
+  const cvsHint =
+    isCvsType(summary) ||
+    Boolean(summary.preferredCvsSubtype?.trim()) ||
+    Boolean(summary.cvsStoreId?.trim()) ||
+    /C2C|UNIMART|FAMI|OKMART|HILIFE|CVS/i.test(summary.shippingMethod ?? "");
+  if (cvsHint) {
+    return {
+      logisticsType: "CVS",
+      method: (summary.preferredCvsSubtype ?? "UNIMARTC2C").toUpperCase(),
+    };
+  }
+  const st = (summary.logisticsSubtype ?? "").toUpperCase();
+  return {
+    logisticsType: "HOME",
+    method: st.includes("POST") ? "POST" : "TCAT",
+  };
 }
 
-function isHomeDeliveryCompleted(summary: ConfirmedSummary): boolean {
-  if (isHomeType(summary)) return true;
-  if (isCvsSelectionCompleted(summary)) return false;
-  const method = (summary.shippingMethod ?? "").toLowerCase();
-  const carrier = (summary.shippingCarrier ?? "").toLowerCase();
-  return Boolean(
-    summary.shippingAddress ||
-      method === "home_delivery" ||
-      method.includes("home") ||
-      carrier.includes("home") ||
-      carrier.includes("post") ||
-      carrier.includes("tcat"),
+function subscriptionIsCvsPickup(data: GetSubscriptionConfirmResponse): boolean {
+  const d = data.subscription.metadata?.delivery;
+  return !!(d && typeof d === "object" && (d as Record<string, unknown>).type === "cvs_pickup");
+}
+
+function ecpayCvsMethodFromSubscription(data: GetSubscriptionConfirmResponse): string {
+  const d = data.subscription.metadata?.delivery;
+  if (!d || typeof d !== "object") return "UNIMARTC2C";
+  const st = (d as Record<string, unknown>).cvs_subtype;
+  if (typeof st === "string" && st.trim()) return st.trim().toUpperCase();
+  return "UNIMARTC2C";
+}
+
+function ecpayHomeMethodFromSubscription(data: GetSubscriptionConfirmResponse): string {
+  const d = data.subscription.metadata?.delivery;
+  if (!d || typeof d !== "object") return "TCAT";
+  const rec = d as Record<string, unknown>;
+  const hm = rec.home_subtype ?? rec.carrier_subtype;
+  if (typeof hm === "string" && hm.trim()) return hm.trim().toUpperCase();
+  return "TCAT";
+}
+
+const ECPAY_POPUP_FEATURES =
+  "popup=yes,width=1050,height=900,scrollbars=yes,resizable=yes";
+
+function EcpayWaitingOverlay({ open }: { open: boolean }) {
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-black/45 px-6 backdrop-blur-sm"
+      role="status"
+      aria-live="polite"
+      aria-label="綠界處理中">
+      <div className="max-w-sm rounded-[24px] border border-white/80 bg-white p-8 text-center shadow-[0_24px_60px_rgba(36,26,77,0.18)]">
+        <p className="text-lg font-black tracking-[-0.02em] text-zinc-900">已開啟綠界視窗</p>
+        <p className="mt-3 text-sm leading-7 text-zinc-600">
+          請在新視窗完成選店、填寫宅配或付款。完成後該視窗會自動關閉，本頁會顯示下一步。
+        </p>
+        <p className="mt-2 text-xs text-zinc-500">
+          若已關閉綠界視窗但畫面未更新，請按下方重新整理。
+        </p>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="mt-6 inline-flex h-11 items-center justify-center rounded-full border border-[#ded4c7] bg-[#faf7f2] px-6 text-sm font-bold text-zinc-800 transition hover:bg-zinc-100">
+          重新整理此頁
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 綠界物流返回後：詳盡明細 + 訂閱人／收件人 + 前往付款 */
+function SubscriptionStep3ReviewView({
+  summary,
+  openEcpayInPopup,
+  ecpayWaiting,
+}: {
+  summary: ConfirmedSummary;
+  openEcpayInPopup: (path: string) => void;
+  ecpayWaiting: boolean;
+}) {
+  const needsPayment = summary.paymentRequired && summary.orderId;
+  const logisticsSelected = subscriptionFlowLogisticsComplete(summary);
+  const readyToPay = needsPayment && logisticsSelected;
+
+  return (
+    <>
+    <div className="relative mx-auto flex max-w-[840px] flex-col gap-6">
+      <header className="space-y-2">
+        <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">
+          步驟 3／訂購確認
+        </p>
+        <h1 className="text-[2rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.2rem]">
+          訂購確認
+        </h1>
+        <p className="text-base leading-8 text-zinc-500">
+          請確認以下訂購內容、訂閱人與收件人資訊無誤；確認後請點「下一步：前往付款」於綠界完成付款。
+        </p>
+      </header>
+
+      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+        <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">訂購明細</h2>
+        <div className="mt-5 space-y-3">
+          <div className="flex items-start justify-between gap-4 rounded-[20px] bg-[#faf7f2] px-5 py-4">
+            <div>
+              <p className="text-sm font-bold text-zinc-900">{summary.planName}</p>
+              <p className="mt-1 text-sm text-zinc-500">方案</p>
+            </div>
+            <p className="text-sm font-bold text-zinc-900">
+              {formatMoney(summary.planPriceCents, summary.currency)}
+            </p>
+          </div>
+          {summary.addons.map((addon, index) => (
+            <div
+              key={`${addon.name}-${index}`}
+              className="flex items-start justify-between gap-4 rounded-[20px] border border-[#eee5da] px-5 py-4">
+              <div>
+                <p className="text-sm font-bold text-zinc-900">{addon.name}</p>
+                <p className="mt-1 text-sm text-zinc-500">數量 {addon.quantity}</p>
+              </div>
+              <p className="text-sm font-bold text-zinc-900">
+                {formatMoney(addon.subtotal, summary.currency)}
+              </p>
+            </div>
+          ))}
+          {summary.creditAppliedCents > 0 ? (
+            <div className="flex items-center justify-between rounded-[20px] border border-emerald-100 bg-emerald-50 px-5 py-4">
+              <span className="text-sm font-semibold text-emerald-800">購物金折抵</span>
+              <span className="text-sm font-bold text-emerald-800">
+                - {formatMoney(summary.creditAppliedCents, summary.currency)}
+              </span>
+            </div>
+          ) : null}
+          <div className="flex items-center justify-between rounded-[22px] bg-[#f6f1ff] px-5 py-5">
+            <span className="text-base font-semibold text-zinc-700">總金額</span>
+            <span className="text-[1.45rem] font-black tracking-[-0.03em] text-[#6351dc]">
+              {formatMoney(summary.totalCents, summary.currency)}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {(summary.subscriberName ||
+        summary.subscriberPhone ||
+        summary.subscriberEmail) && (
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+          <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">訂閱人資訊</h2>
+          <div className="mt-4 space-y-1 rounded-[20px] bg-[#faf7f2] px-5 py-4 text-sm text-zinc-600">
+            {summary.subscriberName ? (
+              <p>
+                <span className="font-semibold text-zinc-900">姓名：</span>
+                {summary.subscriberName}
+              </p>
+            ) : null}
+            {summary.subscriberPhone ? (
+              <p>
+                <span className="font-semibold text-zinc-900">手機：</span>
+                {summary.subscriberPhone}
+              </p>
+            ) : null}
+            {summary.subscriberEmail ? (
+              <p>
+                <span className="font-semibold text-zinc-900">電子郵件：</span>
+                {summary.subscriberEmail}
+              </p>
+            ) : null}
+          </div>
+        </section>
+      )}
+
+      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+        <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">收件人資訊</h2>
+        <div className="mt-4 space-y-1 rounded-[20px] bg-[#faf7f2] px-5 py-4 text-sm text-zinc-600">
+          <p>
+            <span className="font-semibold text-zinc-900">姓名：</span>
+            {summary.recipientName ?? "—"}
+          </p>
+          <p>
+            <span className="font-semibold text-zinc-900">手機：</span>
+            {summary.recipientPhone ?? "—"}
+          </p>
+        </div>
+      </section>
+
+      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+        <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">配送資訊</h2>
+        <div className="mt-4 space-y-3 text-sm">
+          <div className="rounded-[20px] bg-[#faf7f2] px-5 py-4">
+            {logisticsSelected ? (
+              <p className="font-bold text-zinc-900">
+                {summary.cvsStoreId?.trim()
+                  ? `超商取貨｜${logisticsLabel(summary)}`
+                  : `宅配到府｜${logisticsLabel(summary)}`}
+              </p>
+            ) : (
+              <p className="font-bold text-zinc-900">尚未完成收件方式設定</p>
+            )}
+            {summary.cvsStoreId?.trim() ? (
+              <div className="mt-2 space-y-1 text-zinc-600">
+                <p>
+                  門市：{summary.cvsStoreName ?? "—"}（{summary.cvsStoreId}）
+                </p>
+                {summary.cvsStoreAddress ? <p>地址：{summary.cvsStoreAddress}</p> : null}
+              </div>
+            ) : summary.shippingAddress?.trim() ? (
+              <div className="mt-2 space-y-1 text-zinc-600">
+                <p>地址：{summary.shippingAddress}</p>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      {needsPayment && !logisticsSelected ? (
+        <div className="rounded-[24px] border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+          <p className="font-semibold">請先完成收件方式（超商或宅配）。</p>
+          <button
+            type="button"
+            disabled={!summary.orderId}
+            onClick={() => {
+              if (!summary.orderId) return;
+              const p = ecpayRetrySelectionParams(summary);
+              openEcpayInPopup(
+                buildEcpaySelectionRedirectPath(
+                  summary.orderId,
+                  p.logisticsType,
+                  p.method,
+                  summary.totalCents,
+                ),
+              );
+            }}
+            className="mt-3 inline-flex items-center rounded-full bg-[#6351dc] px-4 py-2 font-semibold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-50">
+            前往綠界設定收件方式
+          </button>
+        </div>
+      ) : null}
+
+      {readyToPay ? (
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+          <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">付款</h2>
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() =>
+                openEcpayInPopup(
+                  `/api/payments/ecpay/checkout?orderId=${encodeURIComponent(summary.orderId!)}`,
+                )
+              }
+              className="inline-flex w-full items-center justify-center rounded-full bg-[#6351dc] px-6 py-4 text-base font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] sm:w-auto">
+              下一步：前往付款
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {!needsPayment ? (
+        <p className="rounded-[24px] border border-emerald-100 bg-emerald-50 px-5 py-4 text-sm text-emerald-900">
+          本期無需線上付款，訂單已成立。我們會寄送確認信到你的信箱。
+        </p>
+      ) : null}
+
+      <div className="flex">
+        <Link
+          href="/subscribe"
+          className="inline-flex h-13 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-6 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50">
+          回首頁
+        </Link>
+      </div>
+    </div>
+    <EcpayWaitingOverlay open={ecpayWaiting} />
+    </>
   );
 }
 
 export function SubscriptionConfirmClient({
   subscriptionId,
   orderId,
+  orderLandingPhase,
   initialOrderSummary,
+  stripLogisticsDoneFromUrl = false,
 }: {
   subscriptionId: string;
   orderId: string;
+  orderLandingPhase: "review_pay" | "complete" | null;
   initialOrderSummary:
     | (OrderSummaryResponse & { error?: undefined })
     | { error: string }
     | null;
+  /** Server 略過物流 redirect 時（logisticsDone / paidReturn）；此處自網址列移除這些參數。 */
+  stripLogisticsDoneFromUrl?: boolean;
 }) {
   const [data, setData] = useState<GetSubscriptionConfirmResponse | null>(null);
   const [addonQty, setAddonQty] = useState<Record<string, number>>({});
@@ -151,33 +423,71 @@ export function SubscriptionConfirmClient({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmedSummary, setConfirmedSummary] =
-    useState<ConfirmedSummary | null>(() => {
-      if (!initialOrderSummary || "error" in initialOrderSummary) return null;
-      return {
-        planName: initialOrderSummary.plan_name,
-        planPriceCents: initialOrderSummary.plan_price_cents,
-        currency: initialOrderSummary.currency,
-        addons: initialOrderSummary.addons,
-        creditAppliedCents: initialOrderSummary.credit_applied_cents,
-        totalCents: initialOrderSummary.total_cents,
-        orderId: initialOrderSummary.id,
-        paymentRequired: initialOrderSummary.payment_required,
-        shippingMethod: initialOrderSummary.shipping_method,
-        shippingCarrier: initialOrderSummary.shipping_carrier,
-        logisticsSubtype: initialOrderSummary.logistics_subtype ?? null,
-        logisticsType: initialOrderSummary.logistics_type ?? null,
-        cvsStoreId: initialOrderSummary.cvs_store_id,
-        cvsStoreName: initialOrderSummary.cvs_store_name,
-        cvsStoreAddress: initialOrderSummary.cvs_store_address,
-        shippingAddress: initialOrderSummary.shipping_address,
-        recipientName: initialOrderSummary.recipient_name,
-        recipientPhone: initialOrderSummary.recipient_phone,
-        preferredCvsSubtype: initialOrderSummary.preferred_cvs_subtype,
-      };
-    });
+  const [confirmedSummary, setConfirmedSummary] = useState<ConfirmedSummary | null>(null);
+  const [subscriberName, setSubscriberName] = useState("");
+  const [subscriberPhone, setSubscriberPhone] = useState("");
+  const [recipientSameAsSubscriber, setRecipientSameAsSubscriber] =
+    useState(true);
+  const [recipientName, setRecipientName] = useState("");
+  const [recipientPhone, setRecipientPhone] = useState("");
   const [summaryLoading, setSummaryLoading] = useState(false);
+  const [ecpayWaiting, setEcpayWaiting] = useState(false);
+  const ecpayPopupPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const effectiveOrderId = orderId || data?.order_id || "";
+
+  const clearEcpayPopupPoll = useCallback(() => {
+    if (ecpayPopupPollRef.current) {
+      clearInterval(ecpayPopupPollRef.current);
+      ecpayPopupPollRef.current = null;
+    }
+  }, []);
+
+  const openEcpayInPopup = useCallback(
+    (path: string) => {
+      const url =
+        path.startsWith("http://") || path.startsWith("https://")
+          ? path
+          : `${window.location.origin}${path.startsWith("/") ? path : `/${path}`}`;
+      const w = window.open(url, "membership_ecpay_flow", ECPAY_POPUP_FEATURES);
+      if (!w) {
+        window.location.assign(url);
+        return;
+      }
+      setEcpayWaiting(true);
+      clearEcpayPopupPoll();
+      ecpayPopupPollRef.current = setInterval(() => {
+        try {
+          if (w.closed) {
+            clearEcpayPopupPoll();
+            setEcpayWaiting(false);
+          }
+        } catch {
+          clearEcpayPopupPoll();
+          setEcpayWaiting(false);
+        }
+      }, 450);
+    },
+    [clearEcpayPopupPoll],
+  );
+
+  useEffect(() => () => clearEcpayPopupPoll(), [clearEcpayPopupPoll]);
+
+  useEffect(() => {
+    if (!stripLogisticsDoneFromUrl || typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    let changed = false;
+    if (url.searchParams.has("logisticsDone")) {
+      url.searchParams.delete("logisticsDone");
+      changed = true;
+    }
+    if (url.searchParams.has("paidReturn")) {
+      url.searchParams.delete("paidReturn");
+      changed = true;
+    }
+    if (!changed) return;
+    const q = url.searchParams.toString();
+    window.history.replaceState({}, "", `${url.pathname}${q ? `?${q}` : ""}${url.hash}`);
+  }, [stripLogisticsDoneFromUrl]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -189,6 +499,11 @@ export function SubscriptionConfirmClient({
       if (!res.ok) throw new Error(await res.text());
       const json = (await res.json()) as GetSubscriptionConfirmResponse;
       setData(json);
+      // pre-fill 訂閱人欄位（只在使用者尚未手動填寫時）
+      if (json.user_display_name)
+        setSubscriberName((prev) => prev || json.user_display_name!);
+      if (json.user_phone)
+        setSubscriberPhone((prev) => prev || json.user_phone!);
       const qty: Record<string, number> = {};
       for (const p of json.addon_products) {
         qty[p.id] = 0;
@@ -209,19 +524,78 @@ export function SubscriptionConfirmClient({
   }, [subscriptionId]);
 
   useEffect(() => {
+    if (orderLandingPhase) {
+      setLoading(false);
+      return;
+    }
     if (orderId) {
       setLoading(false);
       return;
     }
     void load();
-  }, [load, orderId]);
+  }, [load, orderId, orderLandingPhase]);
 
   useEffect(() => {
-    if (!effectiveOrderId || confirmedSummary) return;
     if (initialOrderSummary && "error" in initialOrderSummary) {
-      setError(initialOrderSummary.error);
-      return;
+      setError(initialOrderSummary.error ?? "發生錯誤");
+      setLoading(false);
     }
+  }, [initialOrderSummary]);
+
+  useEffect(() => {
+    if (orderLandingPhase !== "review_pay" || !orderId) return;
+    if (confirmedSummary) return;
+    let cancelled = false;
+    (async () => {
+      setSummaryLoading(true);
+      setError(null);
+      try {
+        const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/summary`);
+        if (!res.ok) throw new Error(await res.text());
+        const json = (await res.json()) as OrderSummaryResponse;
+        if (cancelled) return;
+        setConfirmedSummary({
+          planName: json.plan_name,
+          planPriceCents: json.plan_price_cents,
+          currency: json.currency,
+          addons: json.addons,
+          creditAppliedCents: json.credit_applied_cents,
+          totalCents: json.total_cents,
+          orderId: json.id,
+          paymentRequired: json.payment_required,
+          shippingMethod: json.shipping_method,
+          shippingCarrier: json.shipping_carrier,
+          logisticsSubtype: json.logistics_subtype ?? null,
+          logisticsType: json.logistics_type ?? null,
+          cvsStoreId: json.cvs_store_id,
+          cvsStoreName: json.cvs_store_name,
+          cvsStoreAddress: json.cvs_store_address,
+          shippingAddress: json.shipping_address,
+          recipientName: json.recipient_name,
+          recipientPhone: json.recipient_phone,
+          preferredCvsSubtype: json.preferred_cvs_subtype,
+          subscriberName: json.subscriber_name ?? null,
+          subscriberPhone: json.subscriber_phone ?? null,
+          subscriberEmail: json.subscriber_email ?? null,
+        });
+        setError(null);
+      } catch (e) {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : "訂單摘要載入失敗");
+      } finally {
+        if (!cancelled) setSummaryLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [orderId, orderLandingPhase, confirmedSummary]);
+
+  useEffect(() => {
+    if (orderLandingPhase) return;
+    if (orderId) return;
+    if (!effectiveOrderId || confirmedSummary) return;
+    if (initialOrderSummary && "error" in initialOrderSummary) return;
     let cancelled = false;
     (async () => {
       setSummaryLoading(true);
@@ -252,6 +626,9 @@ export function SubscriptionConfirmClient({
           recipientName: json.recipient_name,
           recipientPhone: json.recipient_phone,
           preferredCvsSubtype: json.preferred_cvs_subtype,
+          subscriberName: json.subscriber_name ?? null,
+          subscriberPhone: json.subscriber_phone ?? null,
+          subscriberEmail: json.subscriber_email ?? null,
         });
         setError(null);
       } catch (e) {
@@ -264,7 +641,7 @@ export function SubscriptionConfirmClient({
     return () => {
       cancelled = true;
     };
-  }, [effectiveOrderId, confirmedSummary, initialOrderSummary]);
+  }, [effectiveOrderId, confirmedSummary, initialOrderSummary, orderId, orderLandingPhase]);
 
   const planCurrency = data?.plan.currency ?? "TWD";
   const available = data?.available_credit_cents ?? 0;
@@ -363,6 +740,9 @@ export function SubscriptionConfirmClient({
         setBusy(false);
         return;
       }
+      const subName =
+        subscriberName.trim() || data.user_display_name?.trim() || "";
+      const subPhone = subscriberPhone.trim() || data.user_phone?.trim() || "";
       const res = await fetch("/api/subscription/confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -370,6 +750,14 @@ export function SubscriptionConfirmClient({
           subscription_id: data.subscription.id,
           cycle_id: cycle.id,
           addons,
+          subscriber_name: subName || undefined,
+          subscriber_phone: subPhone || undefined,
+          recipient_name:
+            (recipientSameAsSubscriber ? subName : recipientName.trim()) ||
+            undefined,
+          recipient_phone:
+            (recipientSameAsSubscriber ? subPhone : recipientPhone.trim()) ||
+            undefined,
         }),
       });
       if (!res.ok) throw new Error(await res.text());
@@ -377,69 +765,19 @@ export function SubscriptionConfirmClient({
         order_id?: string;
         payment_required?: boolean;
       };
-      setConfirmedSummary({
-        planName: data.plan.name,
-        planPriceCents: planSubtotal,
-        currency: planCurrency,
-        addons: selectedAddonLines.map((line) => ({
-          name: line.product.name,
-          quantity: line.quantity,
-          subtotal: line.subtotal,
-        })),
-        creditAppliedCents: totalCreditRequested,
-        totalCents: orderTotal,
-        orderId: result.order_id,
-        paymentRequired: result.payment_required,
-        shippingMethod:
-          typeof data.subscription.metadata?.delivery === "object" &&
-          data.subscription.metadata?.delivery &&
-          typeof (
-            data.subscription.metadata.delivery as Record<string, unknown>
-          ).cvs_subtype === "string"
-            ? ((data.subscription.metadata.delivery as Record<string, unknown>)
-                .cvs_subtype as string)
-            : typeof data.subscription.metadata?.delivery === "object" &&
-                (data.subscription.metadata.delivery as Record<string, unknown>)
-                  .type === "home_delivery"
-              ? "home_delivery"
-              : null,
-        shippingCarrier:
-          typeof data.subscription.metadata?.delivery === "object" &&
-          (data.subscription.metadata.delivery as Record<string, unknown>)
-            .type === "cvs_pickup"
-            ? "ecpay_cvs"
-            : null,
-        logisticsSubtype: null,
-        logisticsType:
-          typeof data.subscription.metadata?.delivery === "object" &&
-          data.subscription.metadata?.delivery
-            ? (data.subscription.metadata.delivery as Record<string, unknown>)
-                .type === "cvs_pickup"
-              ? "CVS"
-              : (data.subscription.metadata.delivery as Record<string, unknown>)
-                    .type === "home_delivery"
-                ? "HOME"
-                : null
-            : null,
-        shippingAddress:
-          typeof data.subscription.metadata?.delivery === "object" &&
-          typeof (
-            data.subscription.metadata.delivery as Record<string, unknown>
-          ).address === "string"
-            ? ((data.subscription.metadata.delivery as Record<string, unknown>)
-                .address as string)
-            : null,
-        recipientName: null,
-        recipientPhone: null,
-        preferredCvsSubtype:
-          typeof data.subscription.metadata?.delivery === "object" &&
-          typeof (
-            data.subscription.metadata.delivery as Record<string, unknown>
-          ).cvs_subtype === "string"
-            ? ((data.subscription.metadata.delivery as Record<string, unknown>)
-                .cvs_subtype as string)
-            : null,
-      });
+      const newOrderId = result.order_id;
+      if (newOrderId) {
+        const isCvs = subscriptionIsCvsPickup(data);
+        openEcpayInPopup(
+          buildEcpaySelectionRedirectPath(
+            newOrderId,
+            isCvs ? "CVS" : "HOME",
+            isCvs ? ecpayCvsMethodFromSubscription(data) : ecpayHomeMethodFromSubscription(data),
+            orderTotal,
+          ),
+        );
+        return;
+      }
       setMessage("已送出本期訂單確認");
     } catch (e) {
       setError(e instanceof Error ? e.message : "確認失敗");
@@ -448,19 +786,84 @@ export function SubscriptionConfirmClient({
     }
   };
 
-  if (confirmedSummary) {
+  if (orderLandingPhase === "complete" && orderId) {
     return (
+      <div className="relative mx-auto flex max-w-[560px] flex-col items-center gap-6 text-center">
+        <header className="space-y-3">
+          <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">訂購完成</p>
+          <h1 className="text-[2rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.2rem]">
+            感謝你的訂閱
+          </h1>
+          <p className="text-base leading-8 text-zinc-500">
+            付款已完成，我們已收到你的訂單。確認信將寄至你的電子信箱；後續每期訂購成立前也會再寄出通知。
+          </p>
+        </header>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Link
+            href="/"
+            className="inline-flex h-13 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-8 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50">
+            回首頁
+          </Link>
+          <Link
+            href="/subscribe"
+            className="inline-flex h-13 items-center justify-center rounded-full bg-[#6351dc] px-8 text-sm font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4]">
+            瀏覽方案
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (orderLandingPhase === "review_pay") {
+    if (summaryLoading || (!confirmedSummary && !error)) {
+      return (
+        <div className="relative mx-auto max-w-[1040px] rounded-[28px] border border-white/70 bg-white/80 p-8 text-zinc-600 shadow-[0_18px_50px_rgba(36,26,77,0.08)] backdrop-blur">
+          載入訂單資料中…
+        </div>
+      );
+    }
+    if (!confirmedSummary && error) {
+      return (
+        <div className="relative mx-auto max-w-[1040px] rounded-[28px] border border-red-200 bg-red-50 p-8 text-red-800 shadow-[0_18px_50px_rgba(36,26,77,0.08)]">
+          {error}
+        </div>
+      );
+    }
+    if (confirmedSummary) {
+      return (
+        <SubscriptionStep3ReviewView
+          summary={confirmedSummary}
+          openEcpayInPopup={openEcpayInPopup}
+          ecpayWaiting={ecpayWaiting}
+        />
+      );
+    }
+  }
+
+  if (confirmedSummary && !orderLandingPhase) {
+    const needsPayment =
+      confirmedSummary.paymentRequired && confirmedSummary.orderId;
+    const logisticsSelected =
+      subscriptionFlowLogisticsComplete(confirmedSummary);
+    const readyToPay = needsPayment && logisticsSelected;
+    return (
+      <>
       <div className="relative mx-auto flex max-w-[840px] flex-col gap-6">
         <header className="space-y-2">
           <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">
-            訂購完成
+            {needsPayment ? "訂單確認完成" : "訂購完成"}
           </p>
           <h1 className="text-[2rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.2rem]">
-            已收到你的訂購
+            {readyToPay
+              ? "下一步：前往付款"
+              : needsPayment
+                ? "下一步：收件方式"
+                : "已收到你的訂購"}
           </h1>
           <p className="text-base leading-8 text-zinc-500">
-            以下是本次訂購明細。我們已寄送確認信到你的信箱；每月訂購成立前也會再次寄出通知，
-            隨時可停止，不綁約。
+            {needsPayment
+              ? "訂單已建立，請依序完成收件資訊與付款；付款完成後我們會寄送確認信到你的信箱。"
+              : "以下是本次訂購明細。我們已寄送確認信到你的信箱；每月訂購成立前也會再次寄出通知，隨時可停止，不綁約。"}
           </p>
         </header>
 
@@ -531,23 +934,52 @@ export function SubscriptionConfirmClient({
           </div>
         </section>
 
+        {(confirmedSummary.subscriberName ||
+          confirmedSummary.subscriberPhone ||
+          confirmedSummary.subscriberEmail) && (
+          <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+            <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
+              訂閱人資訊
+            </h2>
+            <div className="mt-4 rounded-[20px] bg-[#faf7f2] px-5 py-4 space-y-1 text-sm text-zinc-600">
+              {confirmedSummary.subscriberName && (
+                <p>
+                  <span className="font-semibold text-zinc-900">姓名：</span>
+                  {confirmedSummary.subscriberName}
+                </p>
+              )}
+              {confirmedSummary.subscriberPhone && (
+                <p>
+                  <span className="font-semibold text-zinc-900">電話：</span>
+                  {confirmedSummary.subscriberPhone}
+                </p>
+              )}
+              {confirmedSummary.subscriberEmail && (
+                <p>
+                  <span className="font-semibold text-zinc-900">電子郵件：</span>
+                  {confirmedSummary.subscriberEmail}
+                </p>
+              )}
+            </div>
+          </section>
+        )}
+
         <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
           <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
             配送資訊
           </h2>
           <div className="mt-4 space-y-3 text-sm">
             <div className="rounded-[20px] bg-[#faf7f2] px-5 py-4">
-              {isCvsSelectionCompleted(confirmedSummary) ||
-              isHomeDeliveryCompleted(confirmedSummary) ? (
+              {logisticsSelected ? (
                 <p className="font-bold text-zinc-900">
-                  {isCvsType(confirmedSummary)
+                  {confirmedSummary.cvsStoreId?.trim()
                     ? `超商取貨｜${logisticsLabel(confirmedSummary)}`
                     : `宅配到府｜${logisticsLabel(confirmedSummary)}`}
                 </p>
               ) : (
                 <p className="font-bold text-zinc-900">尚未填寫收件資訊</p>
               )}
-              {isCvsSelectionCompleted(confirmedSummary) ? (
+              {confirmedSummary.cvsStoreId?.trim() ? (
                 <div className="mt-2 space-y-1 text-zinc-600">
                   <p>
                     門市：{confirmedSummary.cvsStoreName ?? "—"}（
@@ -556,40 +988,58 @@ export function SubscriptionConfirmClient({
                   <p>收件人：{confirmedSummary.recipientName ?? "—"}</p>
                   <p>電話：{confirmedSummary.recipientPhone ?? "—"}</p>
                 </div>
-              ) : isHomeDeliveryCompleted(confirmedSummary) ? (
+              ) : confirmedSummary.shippingAddress?.trim() ? (
                 <div className="mt-2 space-y-1 text-zinc-600">
                   <p>收件人：{confirmedSummary.recipientName ?? "—"}</p>
                   <p>電話：{confirmedSummary.recipientPhone ?? "—"}</p>
-                  <p>地址：{confirmedSummary.shippingAddress ?? "—"}</p>
+                  <p>地址：{confirmedSummary.shippingAddress}</p>
                 </div>
               ) : (
                 <div className="mt-2 space-y-3 text-zinc-600">
                   <p>下一步請填寫收件資訊。</p>
-                  <a
-                    href={
-                      confirmedSummary.orderId
-                        ? `/api/admin/logistics/ecpay/selection?orderId=${encodeURIComponent(
-                            confirmedSummary.orderId,
-                          )}&goodsAmount=${encodeURIComponent(
-                            String(
-                              Math.max(
-                                1,
-                                Math.round(confirmedSummary.totalCents / 100),
-                              ),
-                            ),
-                          )}`
-                        : "#"
-                    }
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center rounded-full bg-[#6351dc] px-4 py-2 font-semibold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4]">
-                    下一步：選擇收件資訊
-                  </a>
+                  <button
+                    type="button"
+                    disabled={!confirmedSummary.orderId}
+                    onClick={() => {
+                      if (!confirmedSummary.orderId) return;
+                      const p = ecpayRetrySelectionParams(confirmedSummary);
+                      openEcpayInPopup(
+                        buildEcpaySelectionRedirectPath(
+                          confirmedSummary.orderId,
+                          p.logisticsType,
+                          p.method,
+                          confirmedSummary.totalCents,
+                        ),
+                      );
+                    }}
+                    className="inline-flex items-center rounded-full bg-[#6351dc] px-4 py-2 font-semibold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-50">
+                    下一步：收件方式
+                  </button>
                 </div>
               )}
             </div>
           </div>
         </section>
+
+        {needsPayment && logisticsSelected && (
+            <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+              <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
+                付款
+              </h2>
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={() =>
+                    openEcpayInPopup(
+                      `/api/payments/ecpay/checkout?orderId=${encodeURIComponent(confirmedSummary.orderId!)}`,
+                    )
+                  }
+                  className="inline-flex items-center rounded-full bg-[#6351dc] px-4 py-2 font-semibold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4]">
+                  下一步：前往付款
+                </button>
+              </div>
+            </section>
+          )}
 
         <div className="flex">
           <Link
@@ -599,6 +1049,8 @@ export function SubscriptionConfirmClient({
           </Link>
         </div>
       </div>
+      <EcpayWaitingOverlay open={ecpayWaiting} />
+      </>
     );
   }
 
@@ -629,16 +1081,17 @@ export function SubscriptionConfirmClient({
   }
 
   return (
+    <>
     <div className="relative mx-auto flex max-w-[1040px] flex-col gap-8">
       <header className="space-y-2">
         <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">
-          訂閱確認
+          步驟 2／加購與收件
         </p>
         <h1 className="text-[2.1rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.4rem]">
-          訂單確認
+          加購確認
         </h1>
         <p className="max-w-3xl text-base font-medium leading-8 text-zinc-500">
-          確認本期訂閱、選擇加購並分配購物金折抵。送出後此週期僅能確認一次；重複送出會被拒絕。
+          選擇本期加購與購物金折抵，並填寫收件人。完成後請點「下一步：收件方式」：綠界會帶入此處填寫的「收件人」姓名與手機（與訂閱人分開；若勾選同訂閱人則兩者相同）。
         </p>
         <Link
           href="/"
@@ -682,18 +1135,6 @@ export function SubscriptionConfirmClient({
             本次加購折抵合計：{formatMoney(totalCreditRequested, planCurrency)}
           </p>
         )}
-      </section>
-
-      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
-          配送方式
-        </h2>
-        <div className="mt-3 rounded-[22px] bg-[#faf7f2] px-5 py-4">
-          <p className="text-sm font-bold text-zinc-900">稍後於綠界選擇</p>
-          <p className="mt-1 text-sm leading-7 text-zinc-500">
-            送出本次訂購後，會直接前往綠界選擇配送方式、配送通路與收件資訊。
-          </p>
-        </div>
       </section>
 
       <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
@@ -898,6 +1339,75 @@ export function SubscriptionConfirmClient({
         </div>
       </section>
 
+      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
+          訂閱人資訊
+        </h2>
+        <p className="mt-1 text-sm leading-7 text-zinc-500">
+          以下為你在首頁填寫的訂閱人資料；若要修改請回首頁重新建立訂閱流程。
+        </p>
+        <div className="mt-4 space-y-1 rounded-[20px] bg-[#faf7f2] px-5 py-4 text-sm text-zinc-600">
+          <p>
+            <span className="font-semibold text-zinc-900">姓名：</span>
+            {subscriberName || data.user_display_name || "—"}
+          </p>
+          <p>
+            <span className="font-semibold text-zinc-900">手機：</span>
+            {subscriberPhone || data.user_phone || "—"}
+          </p>
+          <p>
+            <span className="font-semibold text-zinc-900">電子郵件：</span>
+            {data.user_email ?? "—"}
+          </p>
+        </div>
+      </section>
+
+      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
+          收件人
+        </h2>
+        <label className="mt-4 flex cursor-pointer items-center gap-2.5">
+          <input
+            type="checkbox"
+            checked={recipientSameAsSubscriber}
+            onChange={(e) => setRecipientSameAsSubscriber(e.target.checked)}
+            disabled={!canEdit || busy}
+            className="h-4 w-4 rounded border-[#e5ddd2] accent-[#6351dc]"
+          />
+          <span className="text-sm font-semibold text-zinc-700">同訂閱人</span>
+        </label>
+        {!recipientSameAsSubscriber && (
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-sm font-semibold text-zinc-600">
+                收件人姓名
+              </span>
+              <input
+                type="text"
+                value={recipientName}
+                onChange={(e) => setRecipientName(e.target.value)}
+                placeholder="請輸入收件人姓名"
+                disabled={!canEdit || busy}
+                className="rounded-xl border border-[#e5ddd2] bg-[#faf7f2] px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#6351dc]/30 disabled:opacity-50"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-sm font-semibold text-zinc-600">
+                收件人電話
+              </span>
+              <input
+                type="tel"
+                value={recipientPhone}
+                onChange={(e) => setRecipientPhone(e.target.value)}
+                placeholder="請輸入收件人手機號碼"
+                disabled={!canEdit || busy}
+                className="rounded-xl border border-[#e5ddd2] bg-[#faf7f2] px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#6351dc]/30 disabled:opacity-50"
+              />
+            </label>
+          </div>
+        )}
+      </section>
+
       {message && (
         <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           {message}
@@ -926,11 +1436,13 @@ export function SubscriptionConfirmClient({
             onClick={() => void postConfirm()}
             disabled={busy}
             className="inline-flex h-13 flex-2 items-center justify-center rounded-full bg-[#6351dc] px-6 text-sm font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-60">
-            {busy ? "處理中…" : "送出訂購"}
+            {busy ? "處理中…" : "下一步：收件方式"}
           </button>
         </div>
       )}
     </div>
+    <EcpayWaitingOverlay open={ecpayWaiting} />
+    </>
   );
 }
 

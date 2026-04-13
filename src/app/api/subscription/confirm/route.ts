@@ -57,6 +57,9 @@ export async function GET(req: Request) {
       available_credit_cents: payload.available_credit_cents,
       addon_products: payload.addon_products,
       existing_addons: payload.existing_addons,
+      user_display_name: payload.user_display_name ?? null,
+      user_phone: payload.user_phone ?? null,
+      user_email: payload.user_email ?? null,
     };
     return NextResponse.json(res);
   } catch (e) {
@@ -90,6 +93,10 @@ export async function POST(req: Request) {
           quantity: a.quantity,
           credit_used: a.credit_used_cents,
         })),
+        subscriber_name: typeof body.subscriber_name === "string" ? body.subscriber_name.trim() || undefined : undefined,
+        subscriber_phone: typeof body.subscriber_phone === "string" ? body.subscriber_phone.trim() || undefined : undefined,
+        recipient_name: typeof body.recipient_name === "string" ? body.recipient_name.trim() || undefined : undefined,
+        recipient_phone: typeof body.recipient_phone === "string" ? body.recipient_phone.trim() || undefined : undefined,
       });
       return NextResponse.json(result satisfies PostConfirmResponse);
     } catch (e) {

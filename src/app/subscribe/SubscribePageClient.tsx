@@ -160,13 +160,13 @@ export function SubscribePageClient({
               className="mt-8 grid gap-6 rounded-[32px] border border-white/60 bg-white/70 p-5 shadow-[0_18px_50px_rgba(36,26,77,0.08)] backdrop-blur md:grid-cols-[1.1fr_0.9fr] md:p-8">
               <div className="space-y-4">
                 <p className="text-sm font-semibold tracking-[0.18em] text-[#6351dc]">
-                  CHECKOUT
+                  步驟 1／選擇方案與訂閱人
                 </p>
                 <h2 className="text-3xl font-black tracking-[-0.04em] text-zinc-900">
-                  完成資料，開始你的月訂計畫
+                  填寫訂閱人資料
                 </h2>
                 <p className="text-base leading-7 text-zinc-500">
-                  選好方案後填寫聯絡資訊，我們會依照下一個訂閱週期建立訂單，之後可在確認頁加購商品與套用購物金。
+                  選擇方案並填寫訂閱人姓名、手機與電子郵件；點「下一步」後將進入加購與收件設定。
                 </p>
                 <div className="rounded-[24px] bg-[#f6f1ff] px-5 py-5">
                   <p className="text-xs font-semibold tracking-[0.18em] text-zinc-400">

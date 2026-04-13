@@ -38,10 +38,10 @@ export async function GET(
     if (!order) {
       return NextResponse.json({ error: "ORDER_NOT_FOUND" }, { status: 404 });
     }
+    const supabase = createServiceRoleClient();
     let recipientName = order.recipient_name;
     let recipientPhone = order.recipient_phone;
     if (!recipientName || !recipientPhone) {
-      const supabase = createServiceRoleClient();
       const { data: userRow } = await supabase
         .from("users")
         .select("display_name, phone")
@@ -58,12 +58,27 @@ export async function GET(
     const ecpayV2 = (logistics?.ecpay_v2 as Record<string, unknown> | undefined) ?? undefined;
     const tempSelection = (ecpayV2?.temp_selection as Record<string, unknown> | undefined) ?? undefined;
 
+    const subscriberInfo = (order.metadata?.subscriber_info as Record<string, string> | undefined) ?? undefined;
+    let subscriberEmail = subscriberInfo?.email?.trim() || null;
+    if (!subscriberEmail) {
+      const { data: emailRow } = await supabase
+        .from("users")
+        .select("email")
+        .eq("id", order.user_id)
+        .maybeSingle();
+      const em = (emailRow?.email as string | null)?.trim();
+      subscriberEmail = em || null;
+    }
+
     return NextResponse.json({
       id: order.id,
       currency: order.currency,
       total_cents: order.total_cents,
       payment_status: order.payment_status,
       payment_required: order.total_cents > 0 && order.payment_status !== "paid",
+      subscriber_name: subscriberInfo?.name ?? null,
+      subscriber_phone: subscriberInfo?.phone ?? null,
+      subscriber_email: subscriberEmail,
       plan_name: planLine?.name ?? "方案",
       plan_price_cents: planLine?.line_total_cents ?? Math.max(0, order.subtotal_cents - addonLines.reduce((sum, line) => sum + line.line_total_cents, 0)),
       addons: addonLines.map((line) => ({
