@@ -77,9 +77,12 @@ function buildOrderCreatedEmail(input: {
   createdAt: string;
   linesText: string;
   linesHtml: string;
+  shippingText?: string | null;   // e.g. "宅配（黑貓）／ 台北市..."  or "7-ELEVEN 超商取貨 ／ 大安門市"
+  shippingHtml?: string | null;   // pre-rendered HTML block (optional)
 }): { subject: string; text: string; html: string } {
   const orderCode = input.orderId.slice(0, 8).toUpperCase();
   const subject = `Nuts & Co. 訂購確認 #${orderCode}`;
+  const shippingLine = input.shippingText ? `配送方式：${input.shippingText}` : "";
   const text = [
     `${input.displayName} 您好，`,
     "",
@@ -87,6 +90,7 @@ function buildOrderCreatedEmail(input: {
     `訂單編號：${orderCode}`,
     `建立時間：${input.createdAt}`,
     `總金額：${input.total}`,
+    ...(shippingLine ? [shippingLine] : []),
     "",
     input.linesText,
     "",
@@ -131,6 +135,12 @@ function buildOrderCreatedEmail(input: {
             <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;border-collapse:collapse;">
               ${input.linesHtml}
             </table>
+
+            ${input.shippingHtml ? `
+            <div style="margin-top:22px;padding:18px;border-radius:20px;background:#f0faf5;border:1px solid #d4eddf;">
+              <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#4a7a5c;">SHIPPING</div>
+              ${input.shippingHtml}
+            </div>` : ""}
 
             <div style="margin-top:22px;padding:18px;border-radius:20px;background:#faf7f2;border:1px solid #eee7db;">
               <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#8a8175;">REMINDER</div>
@@ -209,9 +219,75 @@ export async function sendOrderCreatedPreviewEmail(to: string): Promise<void> {
     createdAt: formatDateTime(new Date().toISOString()),
     linesText: orderLinesToText(lines, "TWD"),
     linesHtml: orderLinesToHtml(lines, "TWD"),
+    shippingText: "7-ELEVEN 超商取貨 ／ 門市：大安文化門市（代碼：123456）",
+    shippingHtml: `
+      <p style="margin:10px 0 0;font-size:14px;color:#2d6a4f;font-weight:700;">7-ELEVEN 超商取貨</p>
+      <p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">門市：大安文化門市（代碼：123456）</p>
+    `,
   });
 
   await sendEmail({ to: email, ...payload });
+}
+
+/** Map shipping_carrier codes to human-readable labels */
+const CARRIER_LABELS: Record<string, string> = {
+  tcat: "黑貓宅急便",
+  post: "中華郵政",
+  ecpay_home: "宅配",
+  ecpay_cvs: "超商取貨",
+};
+
+const CVS_SUBTYPE_LABELS: Record<string, string> = {
+  unimart: "7-ELEVEN",
+  unimartc2c: "7-ELEVEN",
+  unimartfreeze: "7-ELEVEN 冷凍店取",
+  fami: "全家",
+  famic2c: "全家",
+  hilife: "萊爾富",
+  hilifec2c: "萊爾富",
+  okmartc2c: "OK 超商",
+};
+
+function buildShippingInfo(order: Order): { text: string; html: string } | null {
+  const carrier = order.shipping_carrier ?? "";
+  const method = order.shipping_method ?? "";
+
+  if (!carrier && !method) return null;
+
+  const isHome = method === "home_delivery" || carrier === "tcat" || carrier === "post" || carrier === "ecpay_home";
+  const isCvs = carrier === "ecpay_cvs" || (!isHome && method && method !== "home_delivery");
+
+  if (isHome) {
+    const label = CARRIER_LABELS[carrier] ?? "宅配";
+    const address = order.shipping_address ? `（${order.shipping_address}）` : "";
+    const text = `${label}${address}`;
+    const html = `
+      <p style="margin:10px 0 0;font-size:14px;color:#2d6a4f;font-weight:700;">${escapeHtml(label)}</p>
+      ${order.shipping_address ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">${escapeHtml(order.shipping_address)}</p>` : ""}
+    `;
+    return { text, html };
+  }
+
+  if (isCvs) {
+    const subtypeLabel = CVS_SUBTYPE_LABELS[method.toLowerCase()] ?? "超商取貨";
+    const storeName = order.cvs_store_name ?? "";
+    const storeId = order.cvs_store_id ?? "";
+    const storeAddress = order.cvs_store_address ?? "";
+    const text = [
+      subtypeLabel,
+      storeName ? `門市：${storeName}` : "",
+      storeId ? `代碼：${storeId}` : "",
+      storeAddress ? storeAddress : "",
+    ].filter(Boolean).join(" ／ ");
+    const html = `
+      <p style="margin:10px 0 0;font-size:14px;color:#2d6a4f;font-weight:700;">${escapeHtml(subtypeLabel)} 超商取貨</p>
+      ${storeName ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">門市：${escapeHtml(storeName)}${storeId ? `（代碼：${escapeHtml(storeId)}）` : ""}</p>` : ""}
+      ${storeAddress ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">${escapeHtml(storeAddress)}</p>` : ""}
+    `;
+    return { text, html };
+  }
+
+  return null;
 }
 
 export async function notifyOrderCreatedEmail(input: {
@@ -232,13 +308,18 @@ export async function notifyOrderCreatedEmail(input: {
     .maybeSingle();
   if (error) throw new Error(error.message);
 
-  const to = user?.email?.trim();
+  const to = user?.email?.trim() || input.order.recipient_email?.trim() || null;
   if (!to) {
-    console.warn("[notifications] user email missing; skip order email", { userId: input.userId, orderId: input.order.id });
+    console.warn("[notifications] user email missing; skip order email", {
+      userId: input.userId,
+      orderId: input.order.id,
+    });
     return;
   }
 
-  const displayName = user?.display_name?.trim() || to;
+  const displayName =
+    user?.display_name?.trim() || input.order.recipient_name?.trim() || to;
+  const shipping = buildShippingInfo(input.order);
   const payload = buildOrderCreatedEmail({
     displayName,
     orderId: input.order.id,
@@ -246,7 +327,14 @@ export async function notifyOrderCreatedEmail(input: {
     createdAt: formatDateTime(input.order.created_at),
     linesText: orderLinesToText(input.lines, input.order.currency),
     linesHtml: orderLinesToHtml(input.lines, input.order.currency),
+    shippingText: shipping?.text ?? null,
+    shippingHtml: shipping?.html ?? null,
   });
 
   await sendEmail({ to, ...payload });
+  console.info("[notifications] order email sent", {
+    at: new Date().toISOString(),
+    orderId: input.order.id,
+    to,
+  });
 }

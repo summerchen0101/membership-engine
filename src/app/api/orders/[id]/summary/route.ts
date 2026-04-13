@@ -1,6 +1,28 @@
 import { getOrderById } from "@/lib/payments";
+import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { getOrderLineSnapshots } from "@/types/database";
 import { NextResponse } from "next/server";
+
+function sanitizeSummaryError(error: unknown): { message: string; status: number } {
+  const raw = error instanceof Error ? error.message : String(error);
+  const normalized = raw.toLowerCase();
+
+  if (
+    normalized.includes("<!doctype html") ||
+    normalized.includes("bad gateway") ||
+    normalized.includes("error code 502")
+  ) {
+    return {
+      message: "資料服務暫時忙碌，請稍後重新整理再試。",
+      status: 503,
+    };
+  }
+
+  return {
+    message: raw,
+    status: 500,
+  };
+}
 
 export async function GET(
   _req: Request,
@@ -15,6 +37,18 @@ export async function GET(
     const order = await getOrderById(id.trim());
     if (!order) {
       return NextResponse.json({ error: "ORDER_NOT_FOUND" }, { status: 404 });
+    }
+    let recipientName = order.recipient_name;
+    let recipientPhone = order.recipient_phone;
+    if (!recipientName || !recipientPhone) {
+      const supabase = createServiceRoleClient();
+      const { data: userRow } = await supabase
+        .from("users")
+        .select("display_name, phone")
+        .eq("id", order.user_id)
+        .maybeSingle();
+      recipientName = recipientName ?? ((userRow?.display_name as string | null) ?? null);
+      recipientPhone = recipientPhone ?? ((userRow?.phone as string | null) ?? null);
     }
 
     const lines = getOrderLineSnapshots(order);
@@ -40,8 +74,8 @@ export async function GET(
       credit_applied_cents: order.credit_applied_cents,
       shipping_method: order.shipping_method,
       shipping_carrier: order.shipping_carrier,
-      recipient_name: order.recipient_name,
-      recipient_phone: order.recipient_phone,
+      recipient_name: recipientName,
+      recipient_phone: recipientPhone,
       shipping_address: order.shipping_address,
       cvs_store_id: order.cvs_store_id,
       cvs_store_name: order.cvs_store_name,
@@ -50,11 +84,20 @@ export async function GET(
         typeof tempSelection?.LogisticsSubType === "string"
           ? tempSelection.LogisticsSubType
           : order.shipping_method?.toUpperCase() ?? null,
+      logistics_subtype:
+        typeof tempSelection?.LogisticsSubType === "string"
+          ? tempSelection.LogisticsSubType
+          : order.shipping_method?.toUpperCase() ?? null,
+      logistics_type:
+        typeof tempSelection?.LogisticsType === "string"
+          ? tempSelection.LogisticsType.toUpperCase()
+          : null,
     });
   } catch (error) {
+    const sanitized = sanitizeSummaryError(error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "UNKNOWN" },
-      { status: 500 },
+      { error: sanitized.message },
+      { status: sanitized.status },
     );
   }
 }

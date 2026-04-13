@@ -91,6 +91,8 @@ export interface GetSubscriptionConfirmResponse {
   plan: SubscriptionPlan;
   cycle_date: string;
   cycle: SubscriptionCycle;
+  order_id?: string;
+  payment_required?: boolean;
   available_credit_cents: number;
   addon_products: Product[];
   existing_addons: { product_id: string; quantity: number; credit_used_cents: number }[];

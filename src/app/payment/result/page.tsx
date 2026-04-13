@@ -1,6 +1,6 @@
 import { formatDateTime } from "@/lib/date-display";
 import { formatMoney } from "@/lib/format-money";
-import { getOrderById } from "@/lib/payments";
+import { ensureOrderConfirmationEmail, getOrderById } from "@/lib/payments";
 import { getOrderLineSnapshots } from "@/types/database";
 import Link from "next/link";
 
@@ -12,6 +12,17 @@ export default async function PaymentResultPage({
   const params = searchParams ? await searchParams : undefined;
   const orderId = params?.orderId?.trim();
   const order = orderId ? await getOrderById(orderId) : null;
+
+  // Fallback: ECPay's ReturnURL server-callback may have failed or not yet fired.
+  // If the order is already marked paid (set by the callback), ensure the email is sent.
+  if (orderId && order?.payment_status === "paid") {
+    void ensureOrderConfirmationEmail(orderId).catch((err: unknown) => {
+      console.error("[payment/result] fallback email failed", {
+        orderId,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }
   const lines = order ? getOrderLineSnapshots(order) : [];
   const isPaid = order?.payment_status === "paid";
   const isFailed = order?.payment_status === "failed";

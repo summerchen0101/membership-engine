@@ -75,14 +75,38 @@ export async function sbAdminListSubscriptions(): Promise<AdminSubscriptionRow[]
       billing_interval: p?.billing_interval ?? "month",
     };
   });
+  const subIds = subs.map((s) => s.id);
   const { data: cycles } = await supabase
     .from("subscription_cycles")
     .select("id, subscription_id, billing_at")
-    .in("subscription_id", subs.map((s) => s.id));
+    .in("subscription_id", subIds);
   const { data: addons } = await supabase
     .from("subscription_addons")
     .select("subscription_cycle_id, products (name)")
-    .in("subscription_id", subs.map((s) => s.id));
+    .in("subscription_id", subIds);
+
+  // Fetch the latest paid order per subscription to derive email status
+  const { data: orders } = await supabase
+    .from("orders")
+    .select("id, subscription_id, payment_status, metadata, paid_at")
+    .in("subscription_id", subIds)
+    .order("paid_at", { ascending: false });
+
+  // Build map: subscriptionId → latest paid order
+  const latestPaidOrderBySub = new Map<string, { id: string; metadata: Record<string, unknown> | null }>();
+  for (const o of orders ?? []) {
+    const subId = o.subscription_id as string | null;
+    if (!subId) continue;
+    const payStatus = o.payment_status as string;
+    if (payStatus !== "paid") continue;
+    if (!latestPaidOrderBySub.has(subId)) {
+      latestPaidOrderBySub.set(subId, {
+        id: o.id as string,
+        metadata: (o.metadata as Record<string, unknown> | null) ?? null,
+      });
+    }
+  }
+
   const latestCycleBySub = new Map<string, { id: string; billing_at: string }>();
   for (const c of cycles ?? []) {
     const current = latestCycleBySub.get(c.subscription_id as string);
@@ -90,6 +114,7 @@ export async function sbAdminListSubscriptions(): Promise<AdminSubscriptionRow[]
       latestCycleBySub.set(c.subscription_id as string, { id: c.id as string, billing_at: c.billing_at as string });
     }
   }
+
   return subs.map((s) => {
     const latest = latestCycleBySub.get(s.id);
     const names = (addons ?? [])
@@ -99,10 +124,21 @@ export async function sbAdminListSubscriptions(): Promise<AdminSubscriptionRow[]
         return Array.isArray(p) ? p[0]?.name : p?.name;
       })
       .filter((x): x is string => Boolean(x));
+
+    const paidOrder = latestPaidOrderBySub.get(s.id);
+    const ecpayMeta = paidOrder?.metadata?.ecpay as Record<string, unknown> | undefined;
+    const emailSentAt = typeof ecpayMeta?.order_email_sent_at === "string" ? ecpayMeta.order_email_sent_at : null;
+    const emailStatus: import("@/types/admin").SubscriptionEmailStatus =
+      paidOrder === undefined ? "unknown" :
+      emailSentAt ? "sent" : "not_sent";
+
     return {
       ...s,
       next_billing_at: addMonths(s.current_billing_at, s.billing_interval === "year" ? 12 : 1),
       addon_summary: names.length === 0 ? "—" : `${names.slice(0, 2).join("、")}${names.length > 2 ? `… +${names.length - 2}` : ""}`,
+      latest_order_id: paidOrder?.id ?? null,
+      email_status: emailStatus,
+      email_sent_at: emailSentAt,
     };
   });
 }
@@ -173,6 +209,21 @@ export async function sbAdminGetSubscription(id: string): Promise<AdminSubscript
 
   const currentBillingAt = latestCycle?.billing_at ?? (r.next_billing_at as string);
 
+  // Fetch latest paid order to derive email status
+  const { data: orderRows } = await supabase
+    .from("orders")
+    .select("id, payment_status, metadata, paid_at")
+    .eq("subscription_id", id)
+    .eq("payment_status", "paid")
+    .order("paid_at", { ascending: false })
+    .limit(1);
+  const latestPaidOrder = orderRows?.[0] as { id?: string; metadata?: Record<string, unknown> | null } | undefined;
+  const ecpayMeta = latestPaidOrder?.metadata?.ecpay as Record<string, unknown> | undefined;
+  const emailSentAt = typeof ecpayMeta?.order_email_sent_at === "string" ? ecpayMeta.order_email_sent_at : null;
+  const emailStatus: import("@/types/admin").SubscriptionEmailStatus =
+    latestPaidOrder === undefined ? "unknown" :
+    emailSentAt ? "sent" : "not_sent";
+
   return {
     id: r.id as string,
     user_id: r.user_id as string,
@@ -190,6 +241,9 @@ export async function sbAdminGetSubscription(id: string): Promise<AdminSubscript
     addon_summary:
       addonItems.length === 0 ? "—" : `${addonItems.slice(0, 2).join("、")}${addonItems.length > 2 ? `… +${addonItems.length - 2}` : ""}`,
     addon_items: addonItems,
+    latest_order_id: latestPaidOrder?.id ?? null,
+    email_status: emailStatus,
+    email_sent_at: emailSentAt,
   };
 }
 

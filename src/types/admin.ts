@@ -6,6 +6,9 @@ import type {
   User,
 } from "./database";
 
+/** "sent" = email_sent_at is set; "not_sent" = paid order exists but no email yet; "unknown" = no paid order */
+export type SubscriptionEmailStatus = "sent" | "not_sent" | "unknown";
+
 export interface AdminSubscriptionRow {
   id: string;
   user_id: string;
@@ -18,6 +21,10 @@ export interface AdminSubscriptionRow {
   current_billing_at: string;
   next_billing_at: string;
   addon_summary: string;
+  /** Latest paid order linked to this subscription */
+  latest_order_id: string | null;
+  email_status: SubscriptionEmailStatus;
+  email_sent_at: string | null;
 }
 
 export interface AdminSubscriptionDetail extends AdminSubscriptionRow {

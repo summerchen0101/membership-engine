@@ -100,6 +100,69 @@ function normalizeClientReply(reply: {
   return reply;
 }
 
+function toNullableString(value: unknown): string | null {
+  const text = String(value ?? "").trim();
+  return text ? text : null;
+}
+
+function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
+  const logisticsType = String(replyData.LogisticsType ?? "").toUpperCase();
+  const logisticsSubType = toNullableString(replyData.LogisticsSubType);
+  const receiverName = toNullableString(replyData.ReceiverName) ?? order.recipient_name ?? null;
+  const receiverPhone =
+    toNullableString(replyData.ReceiverCellphone) ??
+    toNullableString(replyData.ReceiverCellPhone) ??
+    toNullableString(replyData.ReceiverPhone) ??
+    order.recipient_phone ??
+    null;
+  const receiverAddress = toNullableString(replyData.ReceiverAddress) ?? order.shipping_address ?? null;
+
+  if (logisticsType === "HOME") {
+    // Map LogisticsSubType to a readable carrier identifier:
+    // TCAT → 黑貓宅急便, POST → 中華郵政
+    const subTypeUpper = logisticsSubType?.toUpperCase() ?? "";
+    const homeCarrier =
+      subTypeUpper === "TCAT" ? "tcat" :
+      subTypeUpper === "POST" ? "post" :
+      "ecpay_home";
+    return {
+      shipping_carrier: homeCarrier,
+      shipping_method: "home_delivery",
+      fulfillment_status: "packing" as const,
+      recipient_name: receiverName,
+      recipient_phone: receiverPhone,
+      shipping_address: receiverAddress,
+      cvs_store_id: null,
+      cvs_store_name: null,
+      cvs_store_address: null,
+      delivery_metadata: {
+        type: "home_delivery" as const,
+        carrier_subtype: logisticsSubType,   // "TCAT" | "POST" | null
+        address: receiverAddress,
+      },
+    };
+  }
+
+  return {
+    shipping_carrier: "ecpay_cvs",
+    shipping_method: (logisticsSubType ?? "ecpay_cvs").toLowerCase(),
+    fulfillment_status: "packing" as const,
+    recipient_name: receiverName,
+    recipient_phone: receiverPhone,
+    shipping_address: receiverAddress,
+    cvs_store_id: toNullableString(replyData.ReceiverStoreID),
+    cvs_store_name: toNullableString(replyData.ReceiverStoreName),
+    cvs_store_address: receiverAddress,
+    delivery_metadata: {
+      type: "cvs_pickup" as const,
+      cvs_subtype: logisticsSubType,
+      cvs_store_id: toNullableString(replyData.ReceiverStoreID),
+      cvs_store_name: toNullableString(replyData.ReceiverStoreName),
+      cvs_store_address: receiverAddress,
+    },
+  };
+}
+
 export async function POST(req: Request) {
   const { searchParams } = new URL(req.url);
   const orderId = searchParams.get("orderId")?.trim();
@@ -201,23 +264,30 @@ export async function POST(req: Request) {
       query_result: queryResult.Data,
     },
   };
+  const deliverySource = {
+    ...reply.data,
+    ...queryResult.Data,
+  };
+  const delivery = normalizeDelivery(deliverySource, order);
 
   await supabase
     .from("orders")
     .update({
-      shipping_carrier: "ecpay_cvs",
-      shipping_method: String(reply.data.LogisticsSubType ?? "").toLowerCase() || "ecpay_cvs",
+      shipping_carrier: delivery.shipping_carrier,
+      shipping_method: delivery.shipping_method,
       shipment_no: String(queryResult.Data.ShipmentNo ?? "") || null,
       tracking_number:
         String(queryResult.Data.CVSPaymentNo ?? queryResult.Data.ShipmentNo ?? "") || null,
-      cvs_store_id: String(reply.data.ReceiverStoreID ?? "") || null,
-      cvs_store_name: String(reply.data.ReceiverStoreName ?? "") || null,
-      shipping_address: String(reply.data.ReceiverAddress ?? order.shipping_address ?? "") || null,
+      recipient_name: delivery.recipient_name,
+      recipient_phone: delivery.recipient_phone,
+      cvs_store_id: delivery.cvs_store_id,
+      cvs_store_name: delivery.cvs_store_name,
+      shipping_address: delivery.shipping_address,
       metadata: {
         ...((order.metadata as Record<string, unknown> | null) ?? {}),
         logistics: logisticsMeta,
       },
-      fulfillment_status: "packing",
+      fulfillment_status: delivery.fulfillment_status,
       updated_at: new Date().toISOString(),
     })
     .eq("id", orderId);
@@ -234,13 +304,7 @@ export async function POST(req: Request) {
       .update({
         metadata: {
           ...subscriptionMetadata,
-          delivery: {
-            type: "cvs_pickup",
-            cvs_subtype: String(reply.data.LogisticsSubType ?? "") || null,
-            cvs_store_id: String(reply.data.ReceiverStoreID ?? "") || null,
-            cvs_store_name: String(reply.data.ReceiverStoreName ?? "") || null,
-            cvs_store_address: String(reply.data.ReceiverAddress ?? "") || null,
-          },
+          delivery: delivery.delivery_metadata,
         },
         updated_at: new Date().toISOString(),
       })

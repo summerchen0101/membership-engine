@@ -155,20 +155,9 @@ export function SubscribePageClient({
               </div>
             </fieldset>
 
-            <div className="flex flex-col items-start gap-5">
-              <a
-                href="#subscribe-form"
-                className="inline-flex items-center justify-center rounded-full bg-[#6351dc] px-8 py-4 text-[1.9rem] font-black tracking-tight text-white shadow-[0_18px_40px_rgba(99,81,220,0.28)] transition hover:bg-[#5543d4]">
-                立即訂閱 →
-              </a>
-              <p className="text-base font-semibold text-zinc-400">
-                訂購3個月，額外再贈 2–10 包
-              </p>
-            </div>
-
             <section
               id="subscribe-form"
-              className="grid gap-6 rounded-[32px] border border-white/60 bg-white/70 p-5 shadow-[0_18px_50px_rgba(36,26,77,0.08)] backdrop-blur md:grid-cols-[1.1fr_0.9fr] md:p-8">
+              className="mt-8 grid gap-6 rounded-[32px] border border-white/60 bg-white/70 p-5 shadow-[0_18px_50px_rgba(36,26,77,0.08)] backdrop-blur md:grid-cols-[1.1fr_0.9fr] md:p-8">
               <div className="space-y-4">
                 <p className="text-sm font-semibold tracking-[0.18em] text-[#6351dc]">
                   CHECKOUT

@@ -5,9 +5,33 @@ import { AdminModal } from "@/components/admin/AdminModal";
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
 import { subscriptionStatusLabel } from "@/lib/admin-ui-labels";
 import { dateInputValueToIso, formatDateYmd, isoToDateInputValue } from "@/lib/date-display";
-import type { AdminSubscriptionRow, AdminPlanRow } from "@/types/admin";
+import type { AdminSubscriptionRow, AdminPlanRow, SubscriptionEmailStatus } from "@/types/admin";
 import Link from "next/link";
 import { useMemo, useState } from "react";
+
+function EmailStatusBadge({ status }: { status: SubscriptionEmailStatus }) {
+  if (status === "sent") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+        <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+        已發信
+      </span>
+    );
+  }
+  if (status === "not_sent") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-xs font-medium text-rose-700">
+        <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+        未發信
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-500">
+      —
+    </span>
+  );
+}
 
 type Props = { rows: AdminSubscriptionRow[]; plans: AdminPlanRow[]; initialSearch?: string };
 
@@ -44,13 +68,14 @@ export function SubscriptionsAdminList({ rows: initialRows, plans, initialSearch
             <AdminTh>下期建單日</AdminTh>
             <AdminTh>加購品項</AdminTh>
             <AdminTh>狀態</AdminTh>
+            <AdminTh>確認信</AdminTh>
             <AdminTh>操作</AdminTh>
           </tr>
         </thead>
         <tbody>
           {filtered.length === 0 ? (
             <tr>
-              <AdminTd colSpan={8} className="text-zinc-500">
+              <AdminTd colSpan={9} className="text-zinc-500">
                 {initialRows.length === 0 ? "尚無訂閱" : "沒有符合搜尋的項目"}
               </AdminTd>
             </tr>
@@ -71,6 +96,9 @@ export function SubscriptionsAdminList({ rows: initialRows, plans, initialSearch
                   <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium">
                     {subscriptionStatusLabel(r.status)}
                   </span>
+                </AdminTd>
+                <AdminTd>
+                  <EmailStatusBadge status={r.email_status} />
                 </AdminTd>
                 <AdminTd>
                   <div className="flex flex-wrap gap-2">

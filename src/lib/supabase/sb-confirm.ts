@@ -25,6 +25,23 @@ export async function sbGetSubscriptionConfirmPayload(
     .from("subscription_addons")
     .select("*")
     .eq("subscription_cycle_id", cycle.id);
+  const { data: existingOrderRow, error: orderErr } = await supabase
+    .from("orders")
+    .select("id,total_cents,payment_status")
+    .eq("subscription_cycle_id", cycle.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (orderErr) throw new Error(orderErr.message);
+  const { data: latestSubscriptionOrderRow, error: latestOrderErr } = await supabase
+    .from("orders")
+    .select("id,total_cents,payment_status")
+    .eq("subscription_id", subscriptionId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (latestOrderErr) throw new Error(latestOrderErr.message);
+  const preferredOrderRow = existingOrderRow ?? latestSubscriptionOrderRow;
   const existing_addons = (addonRows ?? []).map((a) => {
     const x = a as Record<string, unknown>;
     return {
@@ -39,6 +56,12 @@ export async function sbGetSubscriptionConfirmPayload(
     plan: detail.plan,
     cycle_date: cycle.billing_at,
     cycle,
+    order_id: (preferredOrderRow?.id as string | undefined) ?? undefined,
+    payment_required:
+      typeof preferredOrderRow?.total_cents === "number"
+        ? preferredOrderRow.total_cents > 0 &&
+          String(preferredOrderRow.payment_status ?? "unpaid") !== "paid"
+        : undefined,
     available_credit_cents: balance,
     addon_products,
     existing_addons,

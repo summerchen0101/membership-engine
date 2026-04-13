@@ -8,7 +8,6 @@ import {
   sumLineTotals,
 } from "@/lib/billing/billing-calculations";
 import { isSubscriptionBillingDue } from "@/lib/billing/billing-utils";
-import { notifyOrderCreatedEmail } from "@/lib/notifications";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { SupabaseBillingRepository } from "@/lib/billing/supabase-billing.repository";
 import type { BillingJobReport, SubscriptionBillingResult } from "@/types/billing-job";
@@ -238,20 +237,6 @@ export async function processSubscriptionForBilling(
       billing_period_start: cycle.period_start,
       billing_period_end: cycle.period_end,
     });
-
-    try {
-      await notifyOrderCreatedEmail({
-        userId: ctx.user_id,
-        order,
-        lines,
-      });
-    } catch (notificationError) {
-      console.error("[billing] order email failed", {
-        subscriptionId,
-        orderId: order.id,
-        error: notificationError instanceof Error ? notificationError.message : String(notificationError),
-      });
-    }
 
     if (planCreditApplied > 0) {
       await repo.applyCreditDeduction(ctx.user_id, planCreditApplied);

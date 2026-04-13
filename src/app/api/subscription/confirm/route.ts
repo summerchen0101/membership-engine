@@ -52,6 +52,8 @@ export async function GET(req: Request) {
       plan: payload.plan,
       cycle_date: payload.cycle_date,
       cycle: payload.cycle,
+      order_id: payload.order_id,
+      payment_required: payload.payment_required,
       available_credit_cents: payload.available_credit_cents,
       addon_products: payload.addon_products,
       existing_addons: payload.existing_addons,

@@ -6,6 +6,7 @@ import {
   getEcpayConfig,
   type EcpayCheckoutParams,
 } from "@/lib/ecpay";
+import { notifyOrderCreatedEmail } from "@/lib/notifications";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { getOrderLineSnapshots, type Order } from "@/types/database";
 
@@ -122,6 +123,72 @@ async function getOrderByMerchantTradeNo(merchantTradeNo: string): Promise<Order
   return getOrderById(data.id as string);
 }
 
+function getEcpayMetadata(order: Order): Record<string, unknown> {
+  return typeof order.metadata?.ecpay === "object" && order.metadata.ecpay
+    ? (order.metadata.ecpay as Record<string, unknown>)
+    : {};
+}
+
+function hasOrderSuccessEmailSent(order: Order): boolean {
+  const ecpay = getEcpayMetadata(order);
+  return typeof ecpay.order_email_sent_at === "string" && ecpay.order_email_sent_at.length > 0;
+}
+
+async function persistOrderSuccessEmailSent(order: Order, sentAt: string): Promise<void> {
+  const supabase = createServiceRoleClient();
+  const metadata = {
+    ...(order.metadata ?? {}),
+    ecpay: {
+      ...getEcpayMetadata(order),
+      order_email_sent_at: sentAt,
+    },
+  };
+
+  const { error } = await supabase
+    .from("orders")
+    .update({
+      metadata,
+      updated_at: sentAt,
+    })
+    .eq("id", order.id);
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Public entry-point: re-usable from any server context (e.g. payment result page).
+ * Sends the order-confirmation email if the order is paid and the email hasn't been
+ * sent yet.  Safe to call multiple times — the `order_email_sent_at` flag prevents
+ * duplicate sends.
+ */
+export async function ensureOrderConfirmationEmail(orderId: string): Promise<void> {
+  const order = await getOrderById(orderId);
+  if (!order) return;
+  if (order.payment_status !== "paid" && order.status !== "paid" && order.status !== "fulfilled") return;
+  await sendPaidOrderEmailIfNeeded(order, {});
+}
+
+async function sendPaidOrderEmailIfNeeded(order: Order, payload: Record<string, string>): Promise<void> {
+  if (hasOrderSuccessEmailSent(order)) return;
+
+  try {
+    await notifyOrderCreatedEmail({
+      userId: order.user_id,
+      order,
+      lines: getOrderLineSnapshots(order),
+    });
+
+    const sentAt = new Date().toISOString();
+    await persistOrderSuccessEmailSent(order, sentAt);
+  } catch (notificationError) {
+    console.error("[payments] paid-order email failed", {
+      orderId: order.id,
+      merchantTradeNo: payload.MerchantTradeNo ?? order.merchant_trade_no ?? null,
+      error:
+        notificationError instanceof Error ? notificationError.message : String(notificationError),
+    });
+  }
+}
+
 function orderItemName(order: Order): string {
   const lineCount = getOrderLineSnapshots(order).reduce((sum, line) => sum + line.quantity, 0);
   return `SubscriptionBox x${Math.max(1, lineCount)}`;
@@ -152,6 +219,8 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
     TradeDesc: "SubscriptionOrder",
     ItemName: orderItemName(order),
     ReturnURL: `${origin}/api/payments/ecpay/return`,
+    // Client-side redirect after payment — lets the result page trigger fallback email
+    OrderResultURL: `${origin}/payment/result?orderId=${encodeURIComponent(orderId)}`,
     ChoosePayment: "ALL",
     EncryptType: "1",
   };
@@ -206,7 +275,10 @@ export async function markOrderPaidFromEcpay(payload: Record<string, string>): P
 
   const order = await getOrderByMerchantTradeNo(merchantTradeNo);
   if (!order) throw new Error("ORDER_NOT_FOUND");
-  if (order.status === "paid" || order.status === "fulfilled") return;
+  if (order.status === "paid" || order.status === "fulfilled") {
+    await sendPaidOrderEmailIfNeeded(order, payload);
+    return;
+  }
 
   const paidAmount = Number.parseInt(payload.TradeAmt ?? "0", 10);
   const expectedAmount = Math.round(order.total_cents / 100);
@@ -214,17 +286,19 @@ export async function markOrderPaidFromEcpay(payload: Record<string, string>): P
     throw new Error("ECPAY_AMOUNT_MISMATCH");
   }
 
+  const paidAt = new Date().toISOString();
+  const callbackAt = new Date().toISOString();
   const nextMetadata = {
     ...(order.metadata ?? {}),
     ecpay: {
-      ...(typeof order.metadata?.ecpay === "object" && order.metadata.ecpay ? (order.metadata.ecpay as Record<string, unknown>) : {}),
+      ...getEcpayMetadata(order),
       merchant_trade_no: payload.MerchantTradeNo ?? null,
       trade_no: payload.TradeNo ?? null,
       rtn_code: payload.RtnCode ?? null,
       rtn_msg: payload.RtnMsg ?? null,
       payment_date: payload.PaymentDate ?? null,
       simulate_paid: payload.SimulatePaid ?? null,
-      paid_at: new Date().toISOString(),
+      paid_at: paidAt,
       callback_payload: payload,
     },
   };
@@ -240,14 +314,33 @@ export async function markOrderPaidFromEcpay(payload: Record<string, string>): P
       payment_provider: "ecpay",
       merchant_trade_no: payload.MerchantTradeNo ?? order.merchant_trade_no ?? null,
       provider_trade_no: payload.TradeNo ?? null,
-      paid_at: new Date().toISOString(),
-      provider_callback_at: new Date().toISOString(),
+      paid_at: paidAt,
+      provider_callback_at: callbackAt,
       provider_callback_status: payload.RtnMsg ?? "1|OK",
       metadata: nextMetadata,
-      updated_at: new Date().toISOString(),
+      updated_at: callbackAt,
     })
     .eq("id", order.id);
   if (error) throw new Error(error.message);
+
+  await sendPaidOrderEmailIfNeeded(
+    {
+      ...order,
+      status: "paid",
+      order_status: "processing",
+      payment_status: "paid",
+      payment_method: "ecpay",
+      payment_provider: "ecpay",
+      merchant_trade_no: payload.MerchantTradeNo ?? order.merchant_trade_no ?? null,
+      provider_trade_no: payload.TradeNo ?? null,
+      paid_at: paidAt,
+      provider_callback_at: callbackAt,
+      provider_callback_status: payload.RtnMsg ?? "1|OK",
+      metadata: nextMetadata,
+      updated_at: callbackAt,
+    },
+    payload,
+  );
 }
 
 export async function markOrderPaymentFailedFromEcpay(payload: Record<string, string>): Promise<void> {
