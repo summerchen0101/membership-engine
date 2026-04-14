@@ -1,6 +1,8 @@
+import { EcpayCheckoutPopupButton } from "@/components/EcpayCheckoutPopupButton";
 import { formatDateTime } from "@/lib/date-display";
 import { formatMoney } from "@/lib/format-money";
 import { ensureOrderConfirmationEmail, getOrderById } from "@/lib/payments";
+import { shippingCustomerSummaryLines } from "@/lib/shipping-profile";
 import { getOrderLineSnapshots } from "@/types/database";
 import Link from "next/link";
 
@@ -29,6 +31,7 @@ export default async function PaymentResultPage({
   const ecpay = order?.metadata?.ecpay && typeof order.metadata.ecpay === "object"
     ? (order.metadata.ecpay as Record<string, unknown>)
     : null;
+  const shippingBlock = order ? shippingCustomerSummaryLines(order) : null;
 
   return (
     <div className="mx-auto flex max-w-[920px] flex-col gap-6">
@@ -97,11 +100,26 @@ export default async function PaymentResultPage({
                   {order?.paid_at ? formatDateTime(order.paid_at) : typeof ecpay?.payment_date === "string" && ecpay.payment_date ? ecpay.payment_date : "—"}
                 </span>
               </div>
-              <div className="mt-3 flex items-center justify-between gap-4">
-                <span className="text-sm font-semibold text-zinc-500">回調狀態</span>
-                <span className="text-sm font-bold text-zinc-900">{order?.provider_callback_status ?? "—"}</span>
-              </div>
             </div>
+
+            {shippingBlock ? (
+              <div className="rounded-[24px] border border-[#eee5da] px-5 py-5">
+                <p className="text-xs font-semibold tracking-[0.16em] text-zinc-500">配送資訊</p>
+                <p className="mt-3 text-sm font-bold text-zinc-900">{shippingBlock.headline}</p>
+                <div className="mt-2 space-y-1 text-sm leading-7 text-zinc-600">
+                  {shippingBlock.body.map((line) => (
+                    <p key={line}>{line}</p>
+                  ))}
+                </div>
+              </div>
+            ) : order ? (
+              <div className="rounded-[24px] border border-amber-100 bg-amber-50/80 px-5 py-5">
+                <p className="text-xs font-semibold tracking-[0.16em] text-amber-800">配送資訊</p>
+                <p className="mt-2 text-sm text-amber-900">
+                  尚未取得完整配送資料。若剛完成付款，請稍後重新整理；或至訂閱確認頁查看。
+                </p>
+              </div>
+            ) : null}
 
             {lines.length > 0 ? (
               <div className="rounded-[24px] border border-[#eee5da] px-5 py-5">
@@ -151,14 +169,12 @@ export default async function PaymentResultPage({
 
             <div className="flex flex-col gap-3">
               {!isPaid && order ? (
-                <a
-                  href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(order.id)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <EcpayCheckoutPopupButton
+                  orderId={order.id}
                   className="inline-flex h-13 items-center justify-center rounded-full bg-[#2f9e69] px-6 text-sm font-bold text-white shadow-[0_18px_40px_rgba(47,158,105,0.24)] transition hover:bg-[#27885a]"
                 >
                   重新前往綠界付款
-                </a>
+                </EcpayCheckoutPopupButton>
               ) : null}
               <Link
                 href="/"

@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
+import { EcpayCheckoutPopupButton } from "@/components/EcpayCheckoutPopupButton";
 import { formatMoney } from "@/lib/format-money";
 import {
   fulfillmentStatusLabel,
   orderOperationalStatusLabel,
   paymentStatusLabel,
 } from "@/lib/admin-ui-labels";
+import { shippingAdminShippingLabel } from "@/lib/shipping-profile";
 import { formatDateTime, formatDateYmd } from "@/lib/date-display";
 import type { AdminOrderDetail } from "@/types/admin";
 
@@ -28,14 +30,12 @@ export function OrderDetailCard({ order }: Props) {
               可直接重新前往綠界付款，不需要重新建立訂單。
             </p>
           </div>
-          <a
-            href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(order.id)}`}
-            target="_blank"
-            rel="noopener noreferrer"
+          <EcpayCheckoutPopupButton
+            orderId={order.id}
             className="inline-flex items-center justify-center rounded-full bg-[#2f9e69] px-5 py-2.5 text-sm font-bold text-white shadow-[0_12px_24px_rgba(47,158,105,0.22)] transition hover:bg-[#27885a]"
           >
             前往付款
-          </a>
+          </EcpayCheckoutPopupButton>
         </div>
       ) : null}
 
@@ -108,8 +108,15 @@ export function OrderDetailCard({ order }: Props) {
               value={<span className="whitespace-pre-wrap">{shippingAddress}</span>}
             />
             <InfoRow label="物流狀態" value={fulfillmentStatusLabel(order.fulfillment_status)} />
-            <InfoRow label="物流商" value={order.shipping_carrier ?? "—"} />
-            <InfoRow label="配送方式" value={order.shipping_method ?? "—"} />
+            <InfoRow label="物流方式" value={shippingAdminShippingLabel(order)} />
+            <InfoRow
+              label="內部 carrier / method"
+              value={
+                <span className="font-mono text-xs text-zinc-500">
+                  {(order.shipping_carrier ?? "—") + " / " + (order.shipping_method ?? "—")}
+                </span>
+              }
+            />
             <InfoRow label="出貨單號" value={order.shipment_no ?? "—"} mono />
             <InfoRow label="追蹤號碼" value={order.tracking_number ?? "—"} mono />
             <InfoRow label="出貨時間" value={formatDateTime(order.shipped_at)} />

@@ -291,7 +291,9 @@ export async function sbAdminListOrders(): Promise<AdminOrderRow[]> {
   const supabase = createServiceRoleClient();
   const { data, error } = await supabase
     .from("orders")
-    .select("id, total_cents, currency, status, order_status, payment_status, fulfillment_status, created_at, shipped_at, paid_at, tracking_number, users (display_name, email)")
+    .select(
+      "id, total_cents, currency, status, order_status, payment_status, fulfillment_status, created_at, shipped_at, paid_at, tracking_number, shipping_carrier, shipping_method, shipment_no, users (display_name, email)",
+    )
     .order("created_at", { ascending: false });
   if (error) throw new Error(error.message);
   return (data ?? []).map((row) => {
@@ -309,6 +311,9 @@ export async function sbAdminListOrders(): Promise<AdminOrderRow[]> {
       created_at: r.created_at as string,
       shipped_at: (r.shipped_at as string | null) ?? null,
       paid_at: (r.paid_at as string | null) ?? null,
+      shipping_carrier: (r.shipping_carrier as string | null) ?? null,
+      shipping_method: (r.shipping_method as string | null) ?? null,
+      shipment_no: (r.shipment_no as string | null) ?? null,
       tracking_number: (r.tracking_number as string | null) ?? null,
     };
   });
@@ -396,6 +401,7 @@ export async function sbAdminGetOrder(id: string): Promise<AdminOrderDetail | nu
     last_payment_attempt_at: o.last_payment_attempt_at,
     billing_period_start: o.billing_period_start,
     billing_period_end: o.billing_period_end,
+    metadata: o.metadata ?? {},
     lines,
     addon_lines,
   };

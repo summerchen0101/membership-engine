@@ -184,9 +184,18 @@ async function sendPaidOrderEmailIfNeeded(order: Order, payload: Record<string, 
   }
 }
 
+/** ECPay ItemName — built from order line snapshots (docs: order content summary). Max length ~200 for gateway limits. */
 function orderItemName(order: Order): string {
-  const lineCount = getOrderLineSnapshots(order).reduce((sum, line) => sum + line.quantity, 0);
-  return `SubscriptionBox x${Math.max(1, lineCount)}`;
+  const lines = getOrderLineSnapshots(order);
+  if (lines.length === 0) {
+    const fallbackQty = 1;
+    return `SubscriptionOrder x${fallbackQty}`;
+  }
+  const parts = lines.map((l) => `${l.name.trim()} x${l.quantity}`);
+  let joined = parts.join("# ");
+  const maxLen = 200;
+  if (joined.length <= maxLen) return joined;
+  return `${joined.slice(0, maxLen - 1)}…`;
 }
 
 export async function prepareEcpayCheckout(orderId: string, origin: string): Promise<{
@@ -196,7 +205,9 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
 }> {
   const order = await getOrderById(orderId);
   if (!order) throw new Error("ORDER_NOT_FOUND");
-  if (order.status === "paid" || order.status === "fulfilled") throw new Error("ORDER_ALREADY_PAID");
+  if (order.payment_status === "paid" || order.status === "paid" || order.status === "fulfilled") {
+    throw new Error("ORDER_ALREADY_PAID");
+  }
   if (order.status === "cancelled") throw new Error("ORDER_CANCELLED");
   if (order.total_cents <= 0) throw new Error("ORDER_FREE_NO_PAYMENT");
 

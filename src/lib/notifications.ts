@@ -4,6 +4,7 @@ import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { deriveShippingProfile } from "@/lib/shipping-profile";
 import {
   ecpayLogisticsLabelFromSubType,
+  normalizeEcpayLogisticsSubType,
 } from "@/lib/ecpay-logistics-codes";
 import type { Order, OrderLineSnapshot } from "@/types/database";
 
@@ -270,17 +271,6 @@ const CARRIER_LABELS: Record<string, string> = {
   ecpay_cvs: "超商取貨",
 };
 
-const CVS_SUBTYPE_LABELS: Record<string, string> = {
-  unimart: "7-ELEVEN",
-  unimartc2c: "7-ELEVEN",
-  unimartfreeze: "7-ELEVEN 冷凍店取",
-  fami: "全家",
-  famic2c: "全家",
-  hilife: "萊爾富",
-  hilifec2c: "萊爾富",
-  okmartc2c: "OK 超商",
-};
-
 function formatCvsShippingLabel(subtypeLabel: string): string {
   const base = subtypeLabel.trim();
   if (!base) return "超商取貨";
@@ -319,10 +309,10 @@ function buildShippingInfo(order: Order): { text: string; html: string } | null 
   }
 
   if (isCvs) {
-    const subtypeLabel =
-      shippingProfile.logisticsSubType
-        ? ecpayLogisticsLabelFromSubType(shippingProfile.logisticsSubType)
-        : (CVS_SUBTYPE_LABELS[method.toLowerCase()] ?? "超商取貨");
+    const resolvedSub = shippingProfile.logisticsSubType
+      ? shippingProfile.logisticsSubType
+      : normalizeEcpayLogisticsSubType(method, "CVS");
+    const subtypeLabel = ecpayLogisticsLabelFromSubType(resolvedSub);
     const primaryLabel = formatCvsShippingLabel(subtypeLabel);
     const storeName = order.cvs_store_name ?? "";
     const storeId = order.cvs_store_id ?? "";

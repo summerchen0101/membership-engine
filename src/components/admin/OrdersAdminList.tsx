@@ -1,5 +1,6 @@
 "use client";
 
+import { EcpayCheckoutPopupButton } from "@/components/EcpayCheckoutPopupButton";
 import { AdminListToolbar } from "@/components/admin/AdminListToolbar";
 import { AdminTable, AdminTd, AdminTh } from "@/components/admin/AdminTable";
 import {
@@ -89,14 +90,12 @@ export function OrdersAdminList({ rows: initialRows }: Props) {
                       查看
                     </Link>
                     {canRetryPayment(r) ? (
-                      <a
-                        href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(r.id)}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <EcpayCheckoutPopupButton
+                        orderId={r.id}
                         className="rounded-lg bg-[#2f9e69] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#27885a]"
                       >
                         付款連結
-                      </a>
+                      </EcpayCheckoutPopupButton>
                     ) : null}
                   </div>
                 </AdminTd>

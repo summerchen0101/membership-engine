@@ -9,6 +9,7 @@ import { deriveShippingProfileFromInput } from "@/lib/shipping-profile";
 import {
   normalizeEcpayLogisticsSubType,
 } from "@/lib/ecpay-logistics-codes";
+import { ECPAY_POPUP_FEATURES, ECPAY_POPUP_NAME } from "@/lib/ecpay-popup";
 import type { GetSubscriptionConfirmResponse } from "@/types/api";
 import type { Product } from "@/types/database";
 import Link from "next/link";
@@ -150,9 +151,6 @@ function ecpayHomeMethodFromSubscription(data: GetSubscriptionConfirmResponse): 
   const hm = rec.home_subtype ?? rec.carrier_subtype;
   return normalizeEcpayLogisticsSubType(typeof hm === "string" ? hm : null, logisticsType);
 }
-
-const ECPAY_POPUP_FEATURES =
-  "popup=yes,width=1050,height=900,scrollbars=yes,resizable=yes";
 
 function EcpayWaitingOverlay({ open }: { open: boolean }) {
   if (!open) return null;
@@ -399,7 +397,7 @@ export function SubscriptionConfirmClient({
     | (OrderSummaryResponse & { error?: undefined })
     | { error: string }
     | null;
-  /** Server 略過物流 redirect 時（logisticsDone / paidReturn）；此處自網址列移除這些參數。 */
+  /** 綠界 popup 回傳後 URL 可能帶 logisticsDone / paidReturn；自網址列移除避免重複處理。 */
   stripLogisticsDoneFromUrl?: boolean;
 }) {
   const [data, setData] = useState<GetSubscriptionConfirmResponse | null>(null);
@@ -434,7 +432,7 @@ export function SubscriptionConfirmClient({
         path.startsWith("http://") || path.startsWith("https://")
           ? path
           : `${window.location.origin}${path.startsWith("/") ? path : `/${path}`}`;
-      const w = window.open(url, "membership_ecpay_flow", ECPAY_POPUP_FEATURES);
+      const w = window.open(url, ECPAY_POPUP_NAME, ECPAY_POPUP_FEATURES);
       if (!w) {
         window.location.assign(url);
         return;
@@ -1078,7 +1076,8 @@ export function SubscriptionConfirmClient({
           加購確認
         </h1>
         <p className="max-w-3xl text-base font-medium leading-8 text-zinc-500">
-          選擇本期加購與購物金折抵，並填寫收件人。完成後請點「下一步：收件方式」：綠界會帶入此處填寫的「收件人」姓名與手機（與訂閱人分開；若勾選同訂閱人則兩者相同）。
+          選擇本期加購與購物金折抵，並填寫收件人。接下來點「下一步：收件方式」時，會<strong className="font-semibold text-zinc-700">另開綠界視窗</strong>
+          完成超商取貨或宅配設定；請在該視窗內操作，主畫面會保留在此流程。綠界會帶入此處填寫的「收件人」姓名與手機（與訂閱人分開；若勾選同訂閱人則兩者相同）。
         </p>
         <Link
           href="/"
