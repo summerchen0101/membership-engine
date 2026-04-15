@@ -127,15 +127,19 @@ export function deriveShippingProfile(order: Order): ShippingProfile {
     readString(queryResult, "ReceiverStoreID") ??
     readString(tempSelection, "ReceiverStoreID") ??
     order.cvs_store_id;
+  /**
+   * 綠界 query_result 偶發與使用者最後選單不一致（例如回到 CVS），
+   * logistics type/subtype 以 client-return 當下的 temp_selection 優先，避免誤判流程未完成。
+   */
   const baseInput: ShippingProfileInput = {
     shippingCarrier: order.shipping_carrier,
     shippingMethod: order.shipping_method,
     rawLogisticsType:
-      readString(queryResult, "LogisticsType") ??
-      readString(tempSelection, "LogisticsType"),
+      readString(tempSelection, "LogisticsType") ??
+      readString(queryResult, "LogisticsType"),
     rawLogisticsSubType:
-      readString(queryResult, "LogisticsSubType") ??
-      readString(tempSelection, "LogisticsSubType"),
+      readString(tempSelection, "LogisticsSubType") ??
+      readString(queryResult, "LogisticsSubType"),
     cvsStoreId: effStoreId ?? order.cvs_store_id,
     shippingAddress: effAddr ?? order.shipping_address,
   };

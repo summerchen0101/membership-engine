@@ -134,6 +134,15 @@ function mergeDeliverySource(
   queryResult: Record<string, unknown>,
 ): Record<string, unknown> {
   const merged: Record<string, unknown> = { ...tempSelection, ...queryResult };
+  /**
+   * 綠界 query payload 偶發回傳與實際選單不一致的 type/subtype（例如 fallback 成 CVS），
+   * 會讓確認頁誤判成「未完成收件方式」。這兩個欄位以使用者剛完成的 temp selection 為準。
+   */
+  const keysAlwaysPreferTemp: string[] = ["LogisticsType", "LogisticsSubType"];
+  for (const key of keysAlwaysPreferTemp) {
+    const tv = toNullableString(tempSelection[key]);
+    if (tv) merged[key] = tempSelection[key];
+  }
   const keysPreferTempWhenQueryEmpty: string[] = [
     "ReceiverAddress",
     "ReceiverAddressDetail",
@@ -296,6 +305,74 @@ function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
   };
 }
 
+async function persistDeliveryFromReply(params: {
+  supabase: ReturnType<typeof createServiceRoleClient>;
+  orderId: string;
+  order: Order;
+  replyData: Record<string, unknown>;
+  logisticsMetaPatch?: Record<string, unknown>;
+  logTag: string;
+}): Promise<boolean> {
+  const { supabase, orderId, order, replyData, logisticsMetaPatch, logTag } = params;
+  const delivery = normalizeDelivery(replyData, order);
+  const nextMetadata = logisticsMetaPatch
+    ? mergeOrderLogisticsV2Metadata(order, logisticsMetaPatch)
+    : order.metadata;
+  const { error: updateErr } = await supabase
+    .from("orders")
+    .update({
+      shipping_carrier: delivery.shipping_carrier,
+      shipping_method: delivery.shipping_method,
+      recipient_name: delivery.recipient_name,
+      recipient_phone: delivery.recipient_phone,
+      cvs_store_id: delivery.cvs_store_id,
+      cvs_store_name: delivery.cvs_store_name,
+      cvs_store_address: delivery.cvs_store_address,
+      shipping_address: delivery.shipping_address,
+      metadata: nextMetadata,
+      fulfillment_status: delivery.fulfillment_status,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", orderId);
+  if (updateErr) {
+    console.error(`${logTag} order update failed`, {
+      at: new Date().toISOString(),
+      orderId,
+      error: updateErr.message,
+    });
+    return false;
+  }
+
+  if (order.subscription_id) {
+    const { data: subscriptionRow } = await supabase
+      .from("subscriptions")
+      .select("metadata")
+      .eq("id", order.subscription_id)
+      .maybeSingle();
+    const subscriptionMetadata = ((subscriptionRow as { metadata?: Record<string, unknown> | null } | null)
+      ?.metadata ?? {}) as Record<string, unknown>;
+    const { error: subErr } = await supabase
+      .from("subscriptions")
+      .update({
+        metadata: {
+          ...subscriptionMetadata,
+          delivery: delivery.delivery_metadata,
+        },
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", order.subscription_id);
+    if (subErr) {
+      console.error(`${logTag} subscription update failed`, {
+        at: new Date().toISOString(),
+        orderId,
+        subscriptionId: order.subscription_id,
+        error: subErr.message,
+      });
+    }
+  }
+  return true;
+}
+
 export async function POST(req: Request) {
   const { searchParams } = new URL(req.url);
   const orderId = searchParams.get("orderId")?.trim();
@@ -337,12 +414,6 @@ export async function POST(req: Request) {
   });
 
   const tempLogisticsId = String(reply.data.TempLogisticsID ?? "");
-  if (!tempLogisticsId) {
-    return new NextResponse(redirectHtml(redirectUrl), {
-      headers: { "Content-Type": "text/html; charset=utf-8" },
-    });
-  }
-
   const { data: orderRaw, error: orderError } = await supabase.from("orders").select("*").eq("id", orderId).maybeSingle();
   if (orderError || !orderRaw) {
     return new NextResponse(redirectHtml(redirectUrl), {
@@ -350,6 +421,28 @@ export async function POST(req: Request) {
     });
   }
   const order = orderRaw as Order;
+
+  if (!tempLogisticsId) {
+    const persisted = await persistDeliveryFromReply({
+      supabase,
+      orderId,
+      order,
+      replyData: reply.data,
+      logisticsMetaPatch: {
+        temp_selection: reply.data,
+        temp_selection_missing_id_at: new Date().toISOString(),
+      },
+      logTag: "[ecpay][logistics][v2][client-return][missing-temp-id]",
+    });
+    if (!persisted) {
+      return new NextResponse(redirectHtml(redirectUrl), {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+    return new NextResponse(redirectHtml(withLogisticsDoneQuery(redirectUrl)), {
+      headers: { "Content-Type": "text/html; charset=utf-8" },
+    });
+  }
 
   const merchantTradeNo = `LG${generateMerchantTradeNo().slice(2, 20)}`.slice(0, 20);
   const initialLogisticsV2Meta = {
