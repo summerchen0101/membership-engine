@@ -16,7 +16,11 @@ export function OrderDetailCard({ order }: Props) {
   const recipientName = order.recipient_name ?? order.user.display_name ?? "—";
   const recipientEmail = order.recipient_email ?? order.user.email ?? "—";
   const recipientPhone = order.recipient_phone ?? order.user.phone ?? "—";
-  const shippingAddress = order.shipping_address ?? order.user.address ?? "—";
+  /** 超商取貨不應顯示 shipping_address（歷史資料可能誤寫入門市／流程字串，與宅配收件地址混淆） */
+  const shippingAddress =
+    order.shipping_carrier === "ecpay_cvs"
+      ? "—"
+      : (order.shipping_address?.trim() || order.user.address?.trim() || "—");
   const canRetryPayment = order.total_cents > 0 && order.payment_status !== "paid";
   const canPrintEcpaySlip = order.shipping_carrier === "ecpay_cvs";
 
@@ -124,13 +128,12 @@ export function OrderDetailCard({ order }: Props) {
             <InfoRow label="退貨申請時間" value={formatDateTime(order.return_requested_at)} />
             <InfoRow label="退回時間" value={formatDateTime(order.returned_at)} />
           </dl>
-          {(order.cvs_store_name || order.cvs_store_id || order.cvs_store_address) ? (
+          {(order.cvs_store_name || order.cvs_store_id) ? (
             <div className="mt-5 rounded-xl bg-zinc-50 p-4">
               <p className="text-xs font-semibold tracking-[0.14em] text-zinc-500">超商資訊</p>
               <dl className="mt-3 space-y-2 text-sm">
                 <InfoRow label="門市代碼" value={order.cvs_store_id ?? "—"} mono />
                 <InfoRow label="門市名稱" value={order.cvs_store_name ?? "—"} />
-                <InfoRow label="門市地址" value={order.cvs_store_address ?? "—"} />
               </dl>
             </div>
           ) : null}

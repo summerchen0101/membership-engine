@@ -127,7 +127,7 @@ export function deriveShippingProfile(order: Order): ShippingProfile {
     readString(queryResult, "ReceiverStoreID") ??
     readString(tempSelection, "ReceiverStoreID") ??
     order.cvs_store_id;
-  return deriveShippingProfileFromInput({
+  const baseInput: ShippingProfileInput = {
     shippingCarrier: order.shipping_carrier,
     shippingMethod: order.shipping_method,
     rawLogisticsType:
@@ -138,7 +138,15 @@ export function deriveShippingProfile(order: Order): ShippingProfile {
       readString(tempSelection, "LogisticsSubType"),
     cvsStoreId: effStoreId ?? order.cvs_store_id,
     shippingAddress: effAddr ?? order.shipping_address,
-  });
+  };
+  const first = deriveShippingProfileFromInput(baseInput);
+  if (first.logisticsType === "CVS") {
+    return deriveShippingProfileFromInput({
+      ...baseInput,
+      shippingAddress: null,
+    });
+  }
+  return first;
 }
 
 /** 訂單表尚未更新時，仍可由 `metadata.logistics.ecpay_v2` 的 temp/query 讀出綠界選單結果。 */
@@ -151,8 +159,7 @@ export function effectiveLogisticsSnapshotFromOrder(order: Order): {
   recipient_phone: string | null;
 } {
   const { tempSelection, queryResult } = readEcpayV2(order);
-  const shipping_address =
-    readReceiverAddressFromEcpayRecords(queryResult, tempSelection) ?? order.shipping_address ?? null;
+  const profile = deriveShippingProfile(order);
   const cvs_store_id =
     readString(queryResult, "ReceiverStoreID") ??
     readString(tempSelection, "ReceiverStoreID") ??
@@ -163,13 +170,6 @@ export function effectiveLogisticsSnapshotFromOrder(order: Order): {
     readString(tempSelection, "ReceiverStoreName") ??
     order.cvs_store_name ??
     null;
-  const cvs_store_address =
-    readString(queryResult, "ReceiverStoreAddr") ??
-    readString(queryResult, "ReceiverStoreAddress") ??
-    readString(tempSelection, "ReceiverStoreAddr") ??
-    readString(tempSelection, "ReceiverStoreAddress") ??
-    order.cvs_store_address ??
-    null;
   const recipient_name =
     readString(queryResult, "ReceiverName") ??
     readString(tempSelection, "ReceiverName") ??
@@ -177,11 +177,25 @@ export function effectiveLogisticsSnapshotFromOrder(order: Order): {
     null;
   const recipient_phone =
     readReceiverPhoneFromEcpayRecords(queryResult, tempSelection) ?? order.recipient_phone ?? null;
+
+  if (profile.logisticsType === "CVS") {
+    return {
+      shipping_address: null,
+      cvs_store_id,
+      cvs_store_name,
+      cvs_store_address: null,
+      recipient_name,
+      recipient_phone,
+    };
+  }
+
+  const shipping_address =
+    readReceiverAddressFromEcpayRecords(queryResult, tempSelection) ?? order.shipping_address ?? null;
   return {
     shipping_address,
     cvs_store_id,
     cvs_store_name,
-    cvs_store_address,
+    cvs_store_address: null,
     recipient_name,
     recipient_phone,
   };
@@ -201,7 +215,6 @@ export function shippingCustomerSummaryLines(order: Order): {
     if (eff.cvs_store_name || eff.cvs_store_id) {
       body.push(`門市：${eff.cvs_store_name ?? "—"}（${eff.cvs_store_id ?? "—"}）`);
     }
-    if (eff.cvs_store_address?.trim()) body.push(`地址：${eff.cvs_store_address}`);
     if (eff.recipient_name?.trim()) body.push(`收件人：${eff.recipient_name}`);
     if (eff.recipient_phone?.trim()) body.push(`電話：${eff.recipient_phone}`);
     return {

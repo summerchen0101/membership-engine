@@ -226,6 +226,7 @@ function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
     ]) ??
     order.recipient_phone ??
     null;
+  /** 宅配／收件地址（勿含門市專用欄位，避免與門市地址混淆） */
   const receiverAddress =
     readReplyField(replyData, [
       "ReceiverAddress",
@@ -234,11 +235,18 @@ function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
       "receiverAddress",
       "receiver_address",
       "receiverAddr",
-      "ReceiverStoreAddr",
-      "ReceiverStoreAddress",
     ]) ??
     (logisticsType === "HOME" ? null : order.shipping_address) ??
     null;
+
+  /** 僅門市實體地址；與 ReceiverAddress（收件流程欄位）分開 */
+  const storeAddressOnly =
+    readReplyField(replyData, [
+      "ReceiverStoreAddr",
+      "ReceiverStoreAddress",
+      "receiverStoreAddr",
+      "receiverStoreAddress",
+    ]) ?? null;
 
   if (logisticsType === "HOME") {
     // Map LogisticsSubType to a readable carrier identifier:
@@ -273,16 +281,17 @@ function normalizeDelivery(replyData: Record<string, unknown>, order: Order) {
     fulfillment_status: "packing" as const,
     recipient_name: receiverName,
     recipient_phone: receiverPhone,
-    shipping_address: receiverAddress,
+    /** 超商取貨不寫入 shipping_address，避免與宅配收件地址或門市欄位混淆 */
+    shipping_address: null,
     cvs_store_id: toNullableString(replyData.ReceiverStoreID),
     cvs_store_name: toNullableString(replyData.ReceiverStoreName),
-    cvs_store_address: receiverAddress,
+    cvs_store_address: storeAddressOnly,
     delivery_metadata: {
       type: "cvs_pickup" as const,
       cvs_subtype: logisticsSubType ?? "UNIMARTC2C",
       cvs_store_id: toNullableString(replyData.ReceiverStoreID),
       cvs_store_name: toNullableString(replyData.ReceiverStoreName),
-      cvs_store_address: receiverAddress,
+      cvs_store_address: storeAddressOnly,
     },
   };
 }
