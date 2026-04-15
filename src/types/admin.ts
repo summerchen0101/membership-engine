@@ -97,6 +97,8 @@ export interface AdminOrderDetail extends AdminOrderRow {
   last_payment_attempt_at: string | null;
   billing_period_start: string | null;
   billing_period_end: string | null;
+  /** For logistics type/subtype resolution (ecpay_v2 in metadata). */
+  metadata: Record<string, unknown>;
   lines: OrderLineSnapshot[];
   addon_lines: OrderLineSnapshot[];
 }

@@ -1,10 +1,12 @@
 import type { ReactNode } from "react";
+import { EcpayCheckoutPopupButton } from "@/components/EcpayCheckoutPopupButton";
 import { formatMoney } from "@/lib/format-money";
 import {
   fulfillmentStatusLabel,
   orderOperationalStatusLabel,
   paymentStatusLabel,
 } from "@/lib/admin-ui-labels";
+import { shippingAdminShippingLabel } from "@/lib/shipping-profile";
 import { formatDateTime, formatDateYmd } from "@/lib/date-display";
 import type { AdminOrderDetail } from "@/types/admin";
 
@@ -14,7 +16,11 @@ export function OrderDetailCard({ order }: Props) {
   const recipientName = order.recipient_name ?? order.user.display_name ?? "—";
   const recipientEmail = order.recipient_email ?? order.user.email ?? "—";
   const recipientPhone = order.recipient_phone ?? order.user.phone ?? "—";
-  const shippingAddress = order.shipping_address ?? order.user.address ?? "—";
+  /** 超商取貨不應顯示 shipping_address（歷史資料可能誤寫入門市／流程字串，與宅配收件地址混淆） */
+  const shippingAddress =
+    order.shipping_carrier === "ecpay_cvs"
+      ? "—"
+      : (order.shipping_address?.trim() || order.user.address?.trim() || "—");
   const canRetryPayment = order.total_cents > 0 && order.payment_status !== "paid";
   const canPrintEcpaySlip = order.shipping_carrier === "ecpay_cvs";
 
@@ -28,14 +34,12 @@ export function OrderDetailCard({ order }: Props) {
               可直接重新前往綠界付款，不需要重新建立訂單。
             </p>
           </div>
-          <a
-            href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(order.id)}`}
-            target="_blank"
-            rel="noopener noreferrer"
+          <EcpayCheckoutPopupButton
+            orderId={order.id}
             className="inline-flex items-center justify-center rounded-full bg-[#2f9e69] px-5 py-2.5 text-sm font-bold text-white shadow-[0_12px_24px_rgba(47,158,105,0.22)] transition hover:bg-[#27885a]"
           >
             前往付款
-          </a>
+          </EcpayCheckoutPopupButton>
         </div>
       ) : null}
 
@@ -108,8 +112,15 @@ export function OrderDetailCard({ order }: Props) {
               value={<span className="whitespace-pre-wrap">{shippingAddress}</span>}
             />
             <InfoRow label="物流狀態" value={fulfillmentStatusLabel(order.fulfillment_status)} />
-            <InfoRow label="物流商" value={order.shipping_carrier ?? "—"} />
-            <InfoRow label="配送方式" value={order.shipping_method ?? "—"} />
+            <InfoRow label="物流方式" value={shippingAdminShippingLabel(order)} />
+            <InfoRow
+              label="內部 carrier / method"
+              value={
+                <span className="font-mono text-xs text-zinc-500">
+                  {(order.shipping_carrier ?? "—") + " / " + (order.shipping_method ?? "—")}
+                </span>
+              }
+            />
             <InfoRow label="出貨單號" value={order.shipment_no ?? "—"} mono />
             <InfoRow label="追蹤號碼" value={order.tracking_number ?? "—"} mono />
             <InfoRow label="出貨時間" value={formatDateTime(order.shipped_at)} />
@@ -117,13 +128,12 @@ export function OrderDetailCard({ order }: Props) {
             <InfoRow label="退貨申請時間" value={formatDateTime(order.return_requested_at)} />
             <InfoRow label="退回時間" value={formatDateTime(order.returned_at)} />
           </dl>
-          {(order.cvs_store_name || order.cvs_store_id || order.cvs_store_address) ? (
+          {(order.cvs_store_name || order.cvs_store_id) ? (
             <div className="mt-5 rounded-xl bg-zinc-50 p-4">
               <p className="text-xs font-semibold tracking-[0.14em] text-zinc-500">超商資訊</p>
               <dl className="mt-3 space-y-2 text-sm">
                 <InfoRow label="門市代碼" value={order.cvs_store_id ?? "—"} mono />
                 <InfoRow label="門市名稱" value={order.cvs_store_name ?? "—"} />
-                <InfoRow label="門市地址" value={order.cvs_store_address ?? "—"} />
               </dl>
             </div>
           ) : null}

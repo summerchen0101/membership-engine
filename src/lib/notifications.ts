@@ -1,9 +1,10 @@
 import { formatMoney } from "@/lib/format-money";
 import { formatDateTime } from "@/lib/date-display";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
-import { deriveShippingProfile } from "@/lib/shipping-profile";
+import { deriveShippingProfile, effectiveLogisticsSnapshotFromOrder } from "@/lib/shipping-profile";
 import {
   ecpayLogisticsLabelFromSubType,
+  normalizeEcpayLogisticsSubType,
 } from "@/lib/ecpay-logistics-codes";
 import type { Order, OrderLineSnapshot } from "@/types/database";
 
@@ -90,14 +91,12 @@ function buildOrderCreatedEmail(input: {
 }): { subject: string; text: string; html: string } {
   const orderCode = input.orderId.slice(0, 8).toUpperCase();
   const subject = `Nuts & Co. 訂購確認 #${orderCode}`;
-  const shippingLine = input.shippingText ? `配送方式：${input.shippingText}` : "";
+  const shippingLines = input.shippingText
+    ? ["", "【配送與收件】", ...input.shippingText.split("\n").filter(Boolean)]
+    : [];
   const subscriberLines = [
     input.subscriberName ? `訂閱人姓名：${input.subscriberName}` : "",
     input.subscriberPhone ? `訂閱人電話：${input.subscriberPhone}` : "",
-  ].filter(Boolean);
-  const recipientLines = [
-    input.recipientName ? `收件人姓名：${input.recipientName}` : "",
-    input.recipientPhone ? `收件人電話：${input.recipientPhone}` : "",
   ].filter(Boolean);
   const text = [
     `${input.displayName} 您好，`,
@@ -106,9 +105,8 @@ function buildOrderCreatedEmail(input: {
     `訂單編號：${orderCode}`,
     `建立時間：${input.createdAt}`,
     `總金額：${input.total}`,
-    ...(shippingLine ? [shippingLine] : []),
-    ...(subscriberLines.length ? ["", ...subscriberLines] : []),
-    ...(recipientLines.length ? ["", ...recipientLines] : []),
+    ...shippingLines,
+    ...(subscriberLines.length ? ["", "【訂閱人】", ...subscriberLines] : []),
     "",
     input.linesText,
     "",
@@ -160,19 +158,17 @@ function buildOrderCreatedEmail(input: {
               ${input.shippingHtml}
             </div>` : ""}
 
-            ${(input.subscriberName || input.subscriberPhone || input.recipientName || input.recipientPhone) ? `
+            ${(input.subscriberName || input.subscriberPhone) ? `
             <div style="margin-top:22px;padding:18px;border-radius:20px;background:#f5f3ff;border:1px solid #ddd6fe;">
-              <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#6351dc;">CONTACT</div>
-              ${input.subscriberName || input.subscriberPhone ? `
-              <p style="margin:10px 0 0;font-size:13px;font-weight:700;color:#1f2937;">訂閱人</p>
-              ${input.subscriberName ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">姓名：${escapeHtml(input.subscriberName)}</p>` : ""}
+              <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#6351dc;">訂閱人</div>
+              ${input.subscriberName ? `<p style="margin:10px 0 0;font-size:13px;color:#5f5a54;">姓名：${escapeHtml(input.subscriberName)}</p>` : ""}
               ${input.subscriberPhone ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">電話：${escapeHtml(input.subscriberPhone)}</p>` : ""}
-              ` : ""}
-              ${(input.recipientName || input.recipientPhone) && (input.recipientName !== input.subscriberName || input.recipientPhone !== input.subscriberPhone) ? `
-              <p style="margin:12px 0 0;font-size:13px;font-weight:700;color:#1f2937;">收件人</p>
-              ${input.recipientName ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">姓名：${escapeHtml(input.recipientName)}</p>` : ""}
+            </div>` : ""}
+            ${!input.shippingHtml && (input.recipientName || input.recipientPhone) ? `
+            <div style="margin-top:22px;padding:18px;border-radius:20px;background:#faf7f2;border:1px solid #eee7db;">
+              <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#8a8175;">收件人（僅配送資料尚未寫入時顯示）</div>
+              ${input.recipientName ? `<p style="margin:10px 0 0;font-size:13px;color:#5f5a54;">姓名：${escapeHtml(input.recipientName)}</p>` : ""}
               ${input.recipientPhone ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">電話：${escapeHtml(input.recipientPhone)}</p>` : ""}
-              ` : (input.subscriberName || input.subscriberPhone) ? `<p style="margin:4px 0 0;font-size:12px;color:#8a8175;">（收件人同訂閱人）</p>` : ""}
             </div>` : ""}
 
             <div style="margin-top:22px;padding:18px;border-radius:20px;background:#faf7f2;border:1px solid #eee7db;">
@@ -262,25 +258,6 @@ export async function sendOrderCreatedPreviewEmail(to: string): Promise<void> {
   await sendEmail({ to: email, ...payload });
 }
 
-/** Map shipping_carrier codes to human-readable labels */
-const CARRIER_LABELS: Record<string, string> = {
-  tcat: "黑貓宅急便",
-  post: "中華郵政",
-  ecpay_home: "宅配",
-  ecpay_cvs: "超商取貨",
-};
-
-const CVS_SUBTYPE_LABELS: Record<string, string> = {
-  unimart: "7-ELEVEN",
-  unimartc2c: "7-ELEVEN",
-  unimartfreeze: "7-ELEVEN 冷凍店取",
-  fami: "全家",
-  famic2c: "全家",
-  hilife: "萊爾富",
-  hilifec2c: "萊爾富",
-  okmartc2c: "OK 超商",
-};
-
 function formatCvsShippingLabel(subtypeLabel: string): string {
   const base = subtypeLabel.trim();
   if (!base) return "超商取貨";
@@ -291,6 +268,7 @@ function buildShippingInfo(order: Order): { text: string; html: string } | null 
   const carrier = order.shipping_carrier ?? "";
   const method = order.shipping_method ?? "";
   const shippingProfile = deriveShippingProfile(order);
+  const eff = effectiveLogisticsSnapshotFromOrder(order);
 
   if (!carrier && !method && !shippingProfile.logisticsType) return null;
 
@@ -303,40 +281,52 @@ function buildShippingInfo(order: Order): { text: string; html: string } | null 
   const isCvs =
     shippingProfile.logisticsType === "CVS" || carrier === "ecpay_cvs";
 
+  const recipientName = eff.recipient_name?.trim() || order.recipient_name?.trim() || "";
+  const recipientPhone = eff.recipient_phone?.trim() || order.recipient_phone?.trim() || "";
+
   if (isHome) {
     const subtypeLabel = ecpayLogisticsLabelFromSubType(shippingProfile.logisticsSubType);
-    const label =
-      subtypeLabel !== "—"
-        ? `${subtypeLabel}宅配`
-        : (CARRIER_LABELS[carrier] ?? "宅配");
-    const address = order.shipping_address ? `（${order.shipping_address}）` : "";
-    const text = `${label}${address}`;
+    const addr = eff.shipping_address?.trim() || order.shipping_address?.trim() || "";
+    const textLines = [
+      "物流類型：宅配到府",
+      `物流子類型：${subtypeLabel === "—" ? "—" : subtypeLabel}`,
+      ...(recipientName ? [`收件人：${recipientName}`] : []),
+      ...(recipientPhone ? [`電話：${recipientPhone}`] : []),
+      ...(addr ? [`地址：${addr}`] : []),
+    ];
+    const text = textLines.join("\n");
     const html = `
-      <p style="margin:10px 0 0;font-size:14px;color:#2d6a4f;font-weight:700;">${escapeHtml(label)}</p>
-      ${order.shipping_address ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">${escapeHtml(order.shipping_address)}</p>` : ""}
+      <p style="margin:10px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">物流類型：</span>宅配到府</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">物流子類型：</span>${escapeHtml(subtypeLabel === "—" ? "—" : subtypeLabel)}</p>
+      ${recipientName ? `<p style="margin:6px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">收件人：</span>${escapeHtml(recipientName)}</p>` : ""}
+      ${recipientPhone ? `<p style="margin:6px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">電話：</span>${escapeHtml(recipientPhone)}</p>` : ""}
+      ${addr ? `<p style="margin:6px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">地址：</span>${escapeHtml(addr)}</p>` : ""}
     `;
     return { text, html };
   }
 
   if (isCvs) {
-    const subtypeLabel =
-      shippingProfile.logisticsSubType
-        ? ecpayLogisticsLabelFromSubType(shippingProfile.logisticsSubType)
-        : (CVS_SUBTYPE_LABELS[method.toLowerCase()] ?? "超商取貨");
+    const resolvedSub = shippingProfile.logisticsSubType
+      ? shippingProfile.logisticsSubType
+      : normalizeEcpayLogisticsSubType(method, "CVS");
+    const subtypeLabel = ecpayLogisticsLabelFromSubType(resolvedSub);
     const primaryLabel = formatCvsShippingLabel(subtypeLabel);
-    const storeName = order.cvs_store_name ?? "";
-    const storeId = order.cvs_store_id ?? "";
-    const storeAddress = order.cvs_store_address ?? "";
-    const text = [
-      subtypeLabel,
-      storeName ? `門市：${storeName}` : "",
-      storeId ? `代碼：${storeId}` : "",
-      storeAddress ? storeAddress : "",
-    ].filter(Boolean).join(" ／ ");
+    const storeName = eff.cvs_store_name?.trim() || order.cvs_store_name?.trim() || "";
+    const storeId = eff.cvs_store_id?.trim() || order.cvs_store_id?.trim() || "";
+    const textLines = [
+      "物流類型：超商取貨",
+      `物流子類型：${subtypeLabel}`,
+      ...(recipientName ? [`收件人：${recipientName}`] : []),
+      ...(recipientPhone ? [`電話：${recipientPhone}`] : []),
+      ...(storeName ? [`門市：${storeName}${storeId ? `（${storeId}）` : ""}`] : []),
+    ];
+    const text = textLines.join("\n");
     const html = `
-      <p style="margin:10px 0 0;font-size:14px;color:#2d6a4f;font-weight:700;">${escapeHtml(primaryLabel)}</p>
-      ${storeName ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">門市：${escapeHtml(storeName)}${storeId ? `（代碼：${escapeHtml(storeId)}）` : ""}</p>` : ""}
-      ${storeAddress ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">${escapeHtml(storeAddress)}</p>` : ""}
+      <p style="margin:10px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">物流類型：</span>超商取貨</p>
+      <p style="margin:6px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">物流子類型：</span>${escapeHtml(primaryLabel)}</p>
+      ${recipientName ? `<p style="margin:6px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">收件人：</span>${escapeHtml(recipientName)}</p>` : ""}
+      ${recipientPhone ? `<p style="margin:6px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">電話：</span>${escapeHtml(recipientPhone)}</p>` : ""}
+      ${storeName ? `<p style="margin:6px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">門市：</span>${escapeHtml(storeName)}${storeId ? `（${escapeHtml(storeId)}）` : ""}</p>` : ""}
     `;
     return { text, html };
   }

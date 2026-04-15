@@ -1,5 +1,5 @@
 import { getOrderById } from "@/lib/payments";
-import { deriveShippingProfile } from "@/lib/shipping-profile";
+import { deriveShippingProfile, effectiveLogisticsSnapshotFromOrder } from "@/lib/shipping-profile";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { getOrderLineSnapshots } from "@/types/database";
 import { NextResponse } from "next/server";
@@ -40,8 +40,9 @@ export async function GET(
       return NextResponse.json({ error: "ORDER_NOT_FOUND" }, { status: 404 });
     }
     const supabase = createServiceRoleClient();
-    let recipientName = order.recipient_name;
-    let recipientPhone = order.recipient_phone;
+    const logisticsSnap = effectiveLogisticsSnapshotFromOrder(order);
+    let recipientName = order.recipient_name ?? logisticsSnap.recipient_name;
+    let recipientPhone = order.recipient_phone ?? logisticsSnap.recipient_phone;
     if (!recipientName || !recipientPhone) {
       const { data: userRow } = await supabase
         .from("users")
@@ -90,10 +91,10 @@ export async function GET(
       shipping_carrier: order.shipping_carrier,
       recipient_name: recipientName,
       recipient_phone: recipientPhone,
-      shipping_address: order.shipping_address,
-      cvs_store_id: order.cvs_store_id,
-      cvs_store_name: order.cvs_store_name,
-      cvs_store_address: order.cvs_store_address,
+      shipping_address: logisticsSnap.shipping_address,
+      cvs_store_id: logisticsSnap.cvs_store_id,
+      cvs_store_name: logisticsSnap.cvs_store_name,
+      cvs_store_address: logisticsSnap.cvs_store_address,
       preferred_cvs_subtype:
         shippingProfile.logisticsType === "CVS" ? shippingProfile.logisticsSubType : null,
       logistics_subtype: shippingProfile.logisticsSubType,

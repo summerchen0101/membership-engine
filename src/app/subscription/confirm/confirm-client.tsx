@@ -6,12 +6,12 @@ import { centsToYuanInputValue, yuanToCents } from "@/lib/twd-money";
 import { addonUnitPriceCents } from "@/lib/product-pricing";
 import { buildEcpaySelectionRedirectPath } from "@/lib/logistics-v2-shared";
 import { deriveShippingProfileFromInput } from "@/lib/shipping-profile";
-import {
-  normalizeEcpayLogisticsSubType,
-} from "@/lib/ecpay-logistics-codes";
+import { normalizeEcpayLogisticsSubType } from "@/lib/ecpay-logistics-codes";
+import { ECPAY_POPUP_FEATURES, ECPAY_POPUP_NAME } from "@/lib/ecpay-popup";
 import type { GetSubscriptionConfirmResponse } from "@/types/api";
 import type { Product } from "@/types/database";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 function listPriceCents(p: Product): number | null {
@@ -80,10 +80,27 @@ function logisticsLabel(summary: ConfirmedSummary): string {
     shippingCarrier: summary.shippingCarrier,
     shippingMethod: summary.shippingMethod,
     rawLogisticsType: summary.logisticsType,
-    rawLogisticsSubType: summary.logisticsSubtype ?? summary.preferredCvsSubtype,
+    rawLogisticsSubType:
+      summary.logisticsSubtype ?? summary.preferredCvsSubtype,
     cvsStoreId: summary.cvsStoreId,
     shippingAddress: summary.shippingAddress,
   }).shippingLabel;
+}
+
+function logisticsTypeCustomerLabel(summary: ConfirmedSummary): string {
+  const p = shippingProfileOf(summary);
+  if (p.logisticsType === "CVS") return "超商取貨";
+  if (p.logisticsType === "HOME") return "宅配到府";
+  return "—";
+}
+
+function logisticsSubtypeCustomerLabel(
+  summary: ConfirmedSummary,
+  logisticsComplete: boolean,
+): string {
+  const t = logisticsLabel(summary);
+  if (t !== "—") return t;
+  return logisticsComplete ? "—" : "尚未於綠界完成設定";
 }
 
 function shippingProfileOf(summary: ConfirmedSummary) {
@@ -91,7 +108,8 @@ function shippingProfileOf(summary: ConfirmedSummary) {
     shippingCarrier: summary.shippingCarrier,
     shippingMethod: summary.shippingMethod,
     rawLogisticsType: summary.logisticsType,
-    rawLogisticsSubType: summary.logisticsSubtype ?? summary.preferredCvsSubtype,
+    rawLogisticsSubType:
+      summary.logisticsSubtype ?? summary.preferredCvsSubtype,
     cvsStoreId: summary.cvsStoreId,
     shippingAddress: summary.shippingAddress,
   });
@@ -119,42 +137,69 @@ function ecpayRetrySelectionParams(summary: ConfirmedSummary): {
     const logisticsType = "CVS" as const;
     return {
       logisticsType,
-      method: normalizeEcpayLogisticsSubType(summary.preferredCvsSubtype, logisticsType),
+      method: normalizeEcpayLogisticsSubType(
+        summary.preferredCvsSubtype,
+        logisticsType,
+      ),
     };
   }
   const logisticsType = "HOME" as const;
   return {
     logisticsType,
-    method: normalizeEcpayLogisticsSubType(summary.logisticsSubtype, logisticsType),
+    method: normalizeEcpayLogisticsSubType(
+      summary.logisticsSubtype,
+      logisticsType,
+    ),
   };
 }
 
-function subscriptionIsCvsPickup(data: GetSubscriptionConfirmResponse): boolean {
+function subscriptionIsCvsPickup(
+  data: GetSubscriptionConfirmResponse,
+): boolean {
   const d = data.subscription.metadata?.delivery;
-  return !!(d && typeof d === "object" && (d as Record<string, unknown>).type === "cvs_pickup");
+  return !!(
+    d &&
+    typeof d === "object" &&
+    (d as Record<string, unknown>).type === "cvs_pickup"
+  );
 }
 
-function ecpayCvsMethodFromSubscription(data: GetSubscriptionConfirmResponse): string {
+function ecpayCvsMethodFromSubscription(
+  data: GetSubscriptionConfirmResponse,
+): string {
   const d = data.subscription.metadata?.delivery;
   const logisticsType = "CVS" as const;
-  if (!d || typeof d !== "object") return normalizeEcpayLogisticsSubType(null, logisticsType);
+  if (!d || typeof d !== "object")
+    return normalizeEcpayLogisticsSubType(null, logisticsType);
   const st = (d as Record<string, unknown>).cvs_subtype;
-  return normalizeEcpayLogisticsSubType(typeof st === "string" ? st : null, logisticsType);
+  return normalizeEcpayLogisticsSubType(
+    typeof st === "string" ? st : null,
+    logisticsType,
+  );
 }
 
-function ecpayHomeMethodFromSubscription(data: GetSubscriptionConfirmResponse): string {
+function ecpayHomeMethodFromSubscription(
+  data: GetSubscriptionConfirmResponse,
+): string {
   const d = data.subscription.metadata?.delivery;
   const logisticsType = "HOME" as const;
-  if (!d || typeof d !== "object") return normalizeEcpayLogisticsSubType(null, logisticsType);
+  if (!d || typeof d !== "object")
+    return normalizeEcpayLogisticsSubType(null, logisticsType);
   const rec = d as Record<string, unknown>;
   const hm = rec.home_subtype ?? rec.carrier_subtype;
-  return normalizeEcpayLogisticsSubType(typeof hm === "string" ? hm : null, logisticsType);
+  return normalizeEcpayLogisticsSubType(
+    typeof hm === "string" ? hm : null,
+    logisticsType,
+  );
 }
 
-const ECPAY_POPUP_FEATURES =
-  "popup=yes,width=1050,height=900,scrollbars=yes,resizable=yes";
-
-function EcpayWaitingOverlay({ open }: { open: boolean }) {
+function EcpayWaitingOverlay({
+  open,
+  onDismiss,
+}: {
+  open: boolean;
+  onDismiss?: () => void;
+}) {
   if (!open) return null;
   return (
     <div
@@ -163,19 +208,31 @@ function EcpayWaitingOverlay({ open }: { open: boolean }) {
       aria-live="polite"
       aria-label="綠界處理中">
       <div className="max-w-sm rounded-[24px] border border-white/80 bg-white p-8 text-center shadow-[0_24px_60px_rgba(36,26,77,0.18)]">
-        <p className="text-lg font-black tracking-[-0.02em] text-zinc-900">已開啟綠界視窗</p>
+        <p className="text-lg font-black tracking-[-0.02em] text-zinc-900">
+          已開啟綠界視窗
+        </p>
         <p className="mt-3 text-sm leading-7 text-zinc-600">
           請在新視窗完成選店、填寫宅配或付款。完成後該視窗會自動關閉，本頁會顯示下一步。
         </p>
         <p className="mt-2 text-xs text-zinc-500">
           若已關閉綠界視窗但畫面未更新，請按下方重新整理。
         </p>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="mt-6 inline-flex h-11 items-center justify-center rounded-full border border-[#ded4c7] bg-[#faf7f2] px-6 text-sm font-bold text-zinc-800 transition hover:bg-zinc-100">
-          重新整理此頁
-        </button>
+        <div className="mt-6 flex flex-col gap-3">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="inline-flex h-11 items-center justify-center rounded-full border border-[#ded4c7] bg-[#faf7f2] px-6 text-sm font-bold text-zinc-800 transition hover:bg-zinc-100">
+            重新整理此頁
+          </button>
+          {onDismiss ? (
+            <button
+              type="button"
+              onClick={onDismiss}
+              className="inline-flex h-11 items-center justify-center rounded-full bg-[#6351dc] px-6 text-sm font-bold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4]">
+              關閉遮罩，繼續此頁
+            </button>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -186,201 +243,233 @@ function SubscriptionStep3ReviewView({
   summary,
   openEcpayInPopup,
   ecpayWaiting,
+  dismissEcpayOverlay,
 }: {
   summary: ConfirmedSummary;
   openEcpayInPopup: (path: string) => void;
   ecpayWaiting: boolean;
+  dismissEcpayOverlay: () => void;
 }) {
-  const shippingProfile = shippingProfileOf(summary);
   const needsPayment = summary.paymentRequired && summary.orderId;
   const logisticsSelected = subscriptionFlowLogisticsComplete(summary);
   const readyToPay = needsPayment && logisticsSelected;
 
   return (
     <>
-    <div className="relative mx-auto flex max-w-[840px] flex-col gap-6">
-      <header className="space-y-2">
-        <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">
-          步驟 3／訂購確認
-        </p>
-        <h1 className="text-[2rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.2rem]">
-          訂購確認
-        </h1>
-        <p className="text-base leading-8 text-zinc-500">
-          請確認以下訂購內容、訂閱人與收件人資訊無誤；確認後請點「下一步：前往付款」於綠界完成付款。
-        </p>
-      </header>
+      <div className="relative mx-auto flex max-w-[840px] flex-col gap-6">
+        <header className="space-y-2">
+          <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">
+            步驟 3／訂購確認
+          </p>
+          <h1 className="text-[2rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.2rem]">
+            訂購確認
+          </h1>
+          <p className="text-base leading-8 text-zinc-500">
+            請確認以下訂購內容、訂閱人與收件人資訊無誤；確認後請點「下一步：前往付款」於綠界完成付款。
+          </p>
+        </header>
 
-      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-        <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">訂購明細</h2>
-        <div className="mt-5 space-y-3">
-          <div className="flex items-start justify-between gap-4 rounded-[20px] bg-[#faf7f2] px-5 py-4">
-            <div>
-              <p className="text-sm font-bold text-zinc-900">{summary.planName}</p>
-              <p className="mt-1 text-sm text-zinc-500">方案</p>
-            </div>
-            <p className="text-sm font-bold text-zinc-900">
-              {formatMoney(summary.planPriceCents, summary.currency)}
-            </p>
-          </div>
-          {summary.addons.map((addon, index) => (
-            <div
-              key={`${addon.name}-${index}`}
-              className="flex items-start justify-between gap-4 rounded-[20px] border border-[#eee5da] px-5 py-4">
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+          <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
+            訂購明細
+          </h2>
+          <div className="mt-5 space-y-3">
+            <div className="flex items-start justify-between gap-4 rounded-[20px] bg-[#faf7f2] px-5 py-4">
               <div>
-                <p className="text-sm font-bold text-zinc-900">{addon.name}</p>
-                <p className="mt-1 text-sm text-zinc-500">數量 {addon.quantity}</p>
+                <p className="text-sm font-bold text-zinc-900">
+                  {summary.planName}
+                </p>
+                <p className="mt-1 text-sm text-zinc-500">方案</p>
               </div>
               <p className="text-sm font-bold text-zinc-900">
-                {formatMoney(addon.subtotal, summary.currency)}
+                {formatMoney(summary.planPriceCents, summary.currency)}
               </p>
             </div>
-          ))}
-          {summary.creditAppliedCents > 0 ? (
-            <div className="flex items-center justify-between rounded-[20px] border border-emerald-100 bg-emerald-50 px-5 py-4">
-              <span className="text-sm font-semibold text-emerald-800">購物金折抵</span>
-              <span className="text-sm font-bold text-emerald-800">
-                - {formatMoney(summary.creditAppliedCents, summary.currency)}
+            {summary.addons.map((addon, index) => (
+              <div
+                key={`${addon.name}-${index}`}
+                className="flex items-start justify-between gap-4 rounded-[20px] border border-[#eee5da] px-5 py-4">
+                <div>
+                  <p className="text-sm font-bold text-zinc-900">
+                    {addon.name}
+                  </p>
+                  <p className="mt-1 text-sm text-zinc-500">
+                    數量 {addon.quantity}
+                  </p>
+                </div>
+                <p className="text-sm font-bold text-zinc-900">
+                  {formatMoney(addon.subtotal, summary.currency)}
+                </p>
+              </div>
+            ))}
+            {summary.creditAppliedCents > 0 ? (
+              <div className="flex items-center justify-between rounded-[20px] border border-emerald-100 bg-emerald-50 px-5 py-4">
+                <span className="text-sm font-semibold text-emerald-800">
+                  購物金折抵
+                </span>
+                <span className="text-sm font-bold text-emerald-800">
+                  - {formatMoney(summary.creditAppliedCents, summary.currency)}
+                </span>
+              </div>
+            ) : null}
+            <div className="flex items-center justify-between rounded-[22px] bg-[#f6f1ff] px-5 py-5">
+              <span className="text-base font-semibold text-zinc-700">
+                總金額
+              </span>
+              <span className="text-[1.45rem] font-black tracking-[-0.03em] text-[#6351dc]">
+                {formatMoney(summary.totalCents, summary.currency)}
               </span>
             </div>
-          ) : null}
-          <div className="flex items-center justify-between rounded-[22px] bg-[#f6f1ff] px-5 py-5">
-            <span className="text-base font-semibold text-zinc-700">總金額</span>
-            <span className="text-[1.45rem] font-black tracking-[-0.03em] text-[#6351dc]">
-              {formatMoney(summary.totalCents, summary.currency)}
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {(summary.subscriberName ||
-        summary.subscriberPhone ||
-        summary.subscriberEmail) && (
-        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-          <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">訂閱人資訊</h2>
-          <div className="mt-4 space-y-1 rounded-[20px] bg-[#faf7f2] px-5 py-4 text-sm text-zinc-600">
-            {summary.subscriberName ? (
-              <p>
-                <span className="font-semibold text-zinc-900">姓名：</span>
-                {summary.subscriberName}
-              </p>
-            ) : null}
-            {summary.subscriberPhone ? (
-              <p>
-                <span className="font-semibold text-zinc-900">手機：</span>
-                {summary.subscriberPhone}
-              </p>
-            ) : null}
-            {summary.subscriberEmail ? (
-              <p>
-                <span className="font-semibold text-zinc-900">電子郵件：</span>
-                {summary.subscriberEmail}
-              </p>
-            ) : null}
           </div>
         </section>
-      )}
 
-      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-        <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">收件人資訊</h2>
-        <div className="mt-4 space-y-1 rounded-[20px] bg-[#faf7f2] px-5 py-4 text-sm text-zinc-600">
-          <p>
-            <span className="font-semibold text-zinc-900">姓名：</span>
-            {summary.recipientName ?? "—"}
-          </p>
-          <p>
-            <span className="font-semibold text-zinc-900">手機：</span>
-            {summary.recipientPhone ?? "—"}
-          </p>
-        </div>
-      </section>
-
-      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-        <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">配送資訊</h2>
-        <div className="mt-4 space-y-3 text-sm">
-          <div className="rounded-[20px] bg-[#faf7f2] px-5 py-4">
-            {logisticsSelected ? (
-              <p className="font-bold text-zinc-900">
-                {shippingProfile.logisticsType === "CVS"
-                  ? `超商取貨｜${logisticsLabel(summary)}`
-                  : `宅配到府｜${logisticsLabel(summary)}`}
-              </p>
-            ) : (
-              <p className="font-bold text-zinc-900">尚未完成收件方式設定</p>
-            )}
-            {summary.cvsStoreId?.trim() ? (
-              <div className="mt-2 space-y-1 text-zinc-600">
+        {(summary.subscriberName ||
+          summary.subscriberPhone ||
+          summary.subscriberEmail) && (
+          <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+            <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
+              訂閱人資訊
+            </h2>
+            <div className="mt-4 space-y-1 rounded-[20px] bg-[#faf7f2] px-5 py-4 text-sm text-zinc-600">
+              {summary.subscriberName ? (
                 <p>
-                  門市：{summary.cvsStoreName ?? "—"}（{summary.cvsStoreId}）
+                  <span className="font-semibold text-zinc-900">姓名：</span>
+                  {summary.subscriberName}
                 </p>
-                {summary.cvsStoreAddress ? <p>地址：{summary.cvsStoreAddress}</p> : null}
-              </div>
-            ) : summary.shippingAddress?.trim() ? (
-              <div className="mt-2 space-y-1 text-zinc-600">
-                <p>地址：{summary.shippingAddress}</p>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </section>
+              ) : null}
+              {summary.subscriberPhone ? (
+                <p>
+                  <span className="font-semibold text-zinc-900">手機：</span>
+                  {summary.subscriberPhone}
+                </p>
+              ) : null}
+              {summary.subscriberEmail ? (
+                <p>
+                  <span className="font-semibold text-zinc-900">
+                    電子郵件：
+                  </span>
+                  {summary.subscriberEmail}
+                </p>
+              ) : null}
+            </div>
+          </section>
+        )}
 
-      {needsPayment && !logisticsSelected ? (
-        <div className="rounded-[24px] border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
-          <p className="font-semibold">請先完成收件方式（超商或宅配）。</p>
-          <button
-            type="button"
-            disabled={!summary.orderId}
-            onClick={() => {
-              if (!summary.orderId) return;
-              const p = ecpayRetrySelectionParams(summary);
-              openEcpayInPopup(
-                buildEcpaySelectionRedirectPath(
-                  summary.orderId,
-                  p.logisticsType,
-                  p.method,
-                  summary.totalCents,
-                ),
-              );
-            }}
-            className="mt-3 inline-flex items-center rounded-full bg-[#6351dc] px-4 py-2 font-semibold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-50">
-            前往綠界設定收件方式
-          </button>
-        </div>
-      ) : null}
-
-      {readyToPay ? (
         <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-          <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">付款</h2>
-          <div className="mt-4">
+          <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
+            配送與收件
+          </h2>
+          <div className="mt-4 space-y-3 text-sm">
+            <div className="rounded-[20px] bg-[#faf7f2] px-5 py-4 text-zinc-600">
+              <div className="space-y-1 border-b border-dashed border-[#e8e0d5] pb-3">
+                <p>
+                  <span className="font-semibold text-zinc-900">
+                    物流類型：
+                  </span>
+                  {logisticsTypeCustomerLabel(summary)}
+                </p>
+                <p>
+                  <span className="font-semibold text-zinc-900">
+                    物流子類型：
+                  </span>
+                  {logisticsSubtypeCustomerLabel(summary, logisticsSelected)}
+                </p>
+              </div>
+              <div className="space-y-1 pt-3">
+                <p>
+                  <span className="font-semibold text-zinc-900">收件人：</span>
+                  {summary.recipientName ?? "—"}
+                </p>
+                <p>
+                  <span className="font-semibold text-zinc-900">電話：</span>
+                  {summary.recipientPhone ?? "—"}
+                </p>
+                {!logisticsSelected ? (
+                  <p className="pt-1 font-bold text-amber-900">
+                    尚未完成收件方式設定（請於綠界選擇超商或填寫宅配）。
+                  </p>
+                ) : summary.cvsStoreId?.trim() ? (
+                  <div className="space-y-1 pt-1">
+                    <p>
+                      <span className="font-semibold text-zinc-900">
+                        門市：
+                      </span>
+                      {summary.cvsStoreName ?? "—"}（{summary.cvsStoreId}）
+                    </p>
+                  </div>
+                ) : summary.shippingAddress?.trim() ? (
+                  <p className="pt-1">
+                    <span className="font-semibold text-zinc-900">地址：</span>
+                    {summary.shippingAddress}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {needsPayment && !logisticsSelected ? (
+          <div className="rounded-[24px] border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+            <p className="font-semibold">請先完成收件方式（超商或宅配）。</p>
             <button
               type="button"
-              onClick={() =>
+              disabled={!summary.orderId}
+              onClick={() => {
+                if (!summary.orderId) return;
+                const p = ecpayRetrySelectionParams(summary);
                 openEcpayInPopup(
-                  `/api/payments/ecpay/checkout?orderId=${encodeURIComponent(summary.orderId!)}`,
-                )
-              }
-              className="inline-flex w-full items-center justify-center rounded-full bg-[#6351dc] px-6 py-4 text-base font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] sm:w-auto">
-              下一步：前往付款
+                  buildEcpaySelectionRedirectPath(
+                    summary.orderId,
+                    p.logisticsType,
+                    p.method,
+                    summary.totalCents,
+                  ),
+                );
+              }}
+              className="mt-3 inline-flex items-center rounded-full bg-[#6351dc] px-4 py-2 font-semibold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-50">
+              前往綠界設定收件方式
             </button>
           </div>
-        </section>
-      ) : null}
+        ) : null}
 
-      {!needsPayment ? (
-        <p className="rounded-[24px] border border-emerald-100 bg-emerald-50 px-5 py-4 text-sm text-emerald-900">
-          本期無需線上付款，訂單已成立。我們會寄送確認信到你的信箱。
-        </p>
-      ) : null}
+        {readyToPay ? (
+          <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+            <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
+              付款
+            </h2>
+            <div className="mt-4">
+              <button
+                type="button"
+                onClick={() =>
+                  openEcpayInPopup(
+                    `/api/payments/ecpay/checkout?orderId=${encodeURIComponent(summary.orderId!)}`,
+                  )
+                }
+                className="inline-flex w-full items-center justify-center rounded-full bg-[#6351dc] px-6 py-4 text-base font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] sm:w-auto">
+                下一步：前往付款
+              </button>
+            </div>
+          </section>
+        ) : null}
 
-      <div className="flex">
-        <Link
-          href="/subscribe"
-          className="inline-flex h-13 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-6 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50">
-          回首頁
-        </Link>
+        {!needsPayment ? (
+          <p className="rounded-[24px] border border-emerald-100 bg-emerald-50 px-5 py-4 text-sm text-emerald-900">
+            本期無需線上付款，訂單已成立。我們會寄送確認信到你的信箱。
+          </p>
+        ) : null}
+
+        <div className="flex">
+          <Link
+            href="/subscribe"
+            className="inline-flex h-13 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-6 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50">
+            回首頁
+          </Link>
+        </div>
       </div>
-    </div>
-    <EcpayWaitingOverlay open={ecpayWaiting} />
+      <EcpayWaitingOverlay
+        open={ecpayWaiting}
+        onDismiss={dismissEcpayOverlay}
+      />
     </>
   );
 }
@@ -399,7 +488,7 @@ export function SubscriptionConfirmClient({
     | (OrderSummaryResponse & { error?: undefined })
     | { error: string }
     | null;
-  /** Server 略過物流 redirect 時（logisticsDone / paidReturn）；此處自網址列移除這些參數。 */
+  /** 綠界 popup 回傳後 URL 可能帶 logisticsDone / paidReturn；自網址列移除避免重複處理。 */
   stripLogisticsDoneFromUrl?: boolean;
 }) {
   const [data, setData] = useState<GetSubscriptionConfirmResponse | null>(null);
@@ -409,7 +498,8 @@ export function SubscriptionConfirmClient({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirmedSummary, setConfirmedSummary] = useState<ConfirmedSummary | null>(null);
+  const [confirmedSummary, setConfirmedSummary] =
+    useState<ConfirmedSummary | null>(null);
   const [subscriberName, setSubscriberName] = useState("");
   const [subscriberPhone, setSubscriberPhone] = useState("");
   const [recipientSameAsSubscriber, setRecipientSameAsSubscriber] =
@@ -419,6 +509,7 @@ export function SubscriptionConfirmClient({
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [ecpayWaiting, setEcpayWaiting] = useState(false);
   const ecpayPopupPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const router = useRouter();
   const effectiveOrderId = orderId || data?.order_id || "";
 
   const clearEcpayPopupPoll = useCallback(() => {
@@ -428,13 +519,18 @@ export function SubscriptionConfirmClient({
     }
   }, []);
 
+  const dismissEcpayWaiting = useCallback(() => {
+    clearEcpayPopupPoll();
+    setEcpayWaiting(false);
+  }, [clearEcpayPopupPoll]);
+
   const openEcpayInPopup = useCallback(
     (path: string) => {
       const url =
         path.startsWith("http://") || path.startsWith("https://")
           ? path
           : `${window.location.origin}${path.startsWith("/") ? path : `/${path}`}`;
-      const w = window.open(url, "membership_ecpay_flow", ECPAY_POPUP_FEATURES);
+      const w = window.open(url, ECPAY_POPUP_NAME, ECPAY_POPUP_FEATURES);
       if (!w) {
         window.location.assign(url);
         return;
@@ -472,7 +568,11 @@ export function SubscriptionConfirmClient({
     }
     if (!changed) return;
     const q = url.searchParams.toString();
-    window.history.replaceState({}, "", `${url.pathname}${q ? `?${q}` : ""}${url.hash}`);
+    window.history.replaceState(
+      {},
+      "",
+      `${url.pathname}${q ? `?${q}` : ""}${url.hash}`,
+    );
   }, [stripLogisticsDoneFromUrl]);
 
   const load = useCallback(async () => {
@@ -500,7 +600,8 @@ export function SubscriptionConfirmClient({
         totalRequestedCredit += row.credit_used_cents;
       }
       setAddonQty(qty);
-      setRequestedAddonCreditCents(totalRequestedCredit);
+      const hasAddonQty = Object.values(qty).some((q) => q > 0);
+      setRequestedAddonCreditCents(hasAddonQty ? totalRequestedCredit : 0);
     } catch (e) {
       setError(e instanceof Error ? e.message : "載入失敗");
       setData(null);
@@ -521,6 +622,20 @@ export function SubscriptionConfirmClient({
     void load();
   }, [load, orderId, orderLandingPhase]);
 
+  /** 訂單已開立且週期已非 pending 時，網址若僅有 subscription，會卡在唯讀步驟 2；導向含 orderId 以進入付款／收件流程。 */
+  useEffect(() => {
+    if (orderLandingPhase) return;
+    if (orderId?.trim()) return;
+    const oid = data?.order_id?.trim();
+    if (!oid || !data) return;
+    const st = (data.cycle?.status ?? "").toString().trim().toLowerCase();
+    if (st === "pending") return;
+    const sid = subscriptionId.trim() || data.subscription.id;
+    router.replace(
+      `/subscription/confirm?subscription_id=${encodeURIComponent(sid)}&orderId=${encodeURIComponent(oid)}`,
+    );
+  }, [data, orderId, orderLandingPhase, router, subscriptionId]);
+
   useEffect(() => {
     if (initialOrderSummary && "error" in initialOrderSummary) {
       setError(initialOrderSummary.error ?? "發生錯誤");
@@ -536,7 +651,9 @@ export function SubscriptionConfirmClient({
       setSummaryLoading(true);
       setError(null);
       try {
-        const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/summary`);
+        const res = await fetch(
+          `/api/orders/${encodeURIComponent(orderId)}/summary`,
+        );
         if (!res.ok) throw new Error(await res.text());
         const json = (await res.json()) as OrderSummaryResponse;
         if (cancelled) return;
@@ -627,12 +744,19 @@ export function SubscriptionConfirmClient({
     return () => {
       cancelled = true;
     };
-  }, [effectiveOrderId, confirmedSummary, initialOrderSummary, orderId, orderLandingPhase]);
+  }, [
+    effectiveOrderId,
+    confirmedSummary,
+    initialOrderSummary,
+    orderId,
+    orderLandingPhase,
+  ]);
 
   const planCurrency = data?.plan.currency ?? "TWD";
   const available = data?.available_credit_cents ?? 0;
   const cycle = data?.cycle;
-  const canEdit = cycle?.status === "pending";
+  const cycleStatusNorm = (cycle?.status ?? "").toString().trim().toLowerCase();
+  const canEdit = cycleStatusNorm === "pending";
 
   const addonPreviewTotal = useMemo(() => {
     if (!data) return 0;
@@ -689,6 +813,7 @@ export function SubscriptionConfirmClient({
     planSubtotal + addonPreviewTotal - totalCreditRequested,
   );
   const maxAddonCreditAllowed = Math.min(available, addonPreviewTotal);
+  const creditBalanceAfterDraft = Math.max(0, available - totalCreditRequested);
 
   const setQty = (productId: string, next: number) => {
     const value = Math.max(0, Math.floor(next) || 0);
@@ -758,7 +883,9 @@ export function SubscriptionConfirmClient({
           buildEcpaySelectionRedirectPath(
             newOrderId,
             isCvs ? "CVS" : "HOME",
-            isCvs ? ecpayCvsMethodFromSubscription(data) : ecpayHomeMethodFromSubscription(data),
+            isCvs
+              ? ecpayCvsMethodFromSubscription(data)
+              : ecpayHomeMethodFromSubscription(data),
             orderTotal,
           ),
         );
@@ -776,7 +903,9 @@ export function SubscriptionConfirmClient({
     return (
       <div className="relative mx-auto flex max-w-[560px] flex-col items-center gap-6 text-center">
         <header className="space-y-3">
-          <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">訂購完成</p>
+          <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">
+            訂購完成
+          </p>
           <h1 className="text-[2rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.2rem]">
             感謝你的訂閱
           </h1>
@@ -786,7 +915,7 @@ export function SubscriptionConfirmClient({
         </header>
         <div className="flex flex-wrap items-center justify-center gap-3">
           <Link
-            href="/"
+            href="/subscribe"
             className="inline-flex h-13 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-8 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50">
             回首頁
           </Link>
@@ -821,13 +950,13 @@ export function SubscriptionConfirmClient({
           summary={confirmedSummary}
           openEcpayInPopup={openEcpayInPopup}
           ecpayWaiting={ecpayWaiting}
+          dismissEcpayOverlay={dismissEcpayWaiting}
         />
       );
     }
   }
 
   if (confirmedSummary && !orderLandingPhase) {
-    const shippingProfile = shippingProfileOf(confirmedSummary);
     const needsPayment =
       confirmedSummary.paymentRequired && confirmedSummary.orderId;
     const logisticsSelected =
@@ -835,180 +964,210 @@ export function SubscriptionConfirmClient({
     const readyToPay = needsPayment && logisticsSelected;
     return (
       <>
-      <div className="relative mx-auto flex max-w-[840px] flex-col gap-6">
-        <header className="space-y-2">
-          <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">
-            {needsPayment ? "訂單確認完成" : "訂購完成"}
-          </p>
-          <h1 className="text-[2rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.2rem]">
-            {readyToPay
-              ? "下一步：前往付款"
-              : needsPayment
-                ? "下一步：收件方式"
-                : "已收到你的訂購"}
-          </h1>
-          <p className="text-base leading-8 text-zinc-500">
-            {needsPayment
-              ? "訂單已建立，請依序完成收件資訊與付款；付款完成後我們會寄送確認信到你的信箱。"
-              : "以下是本次訂購明細。我們已寄送確認信到你的信箱；每月訂購成立前也會再次寄出通知，隨時可停止，不綁約。"}
-          </p>
-        </header>
+        <div className="relative mx-auto flex max-w-[840px] flex-col gap-6">
+          <header className="space-y-2">
+            <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">
+              {needsPayment ? "訂單確認完成" : "訂購完成"}
+            </p>
+            <h1 className="text-[2rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.2rem]">
+              {readyToPay
+                ? "下一步：前往付款"
+                : needsPayment
+                  ? "下一步：收件方式"
+                  : "已收到你的訂購"}
+            </h1>
+            <p className="text-base leading-8 text-zinc-500">
+              {needsPayment
+                ? "訂單已建立，請依序完成收件資訊與付款；付款完成後我們會寄送確認信到你的信箱。"
+                : "以下是本次訂購明細。我們已寄送確認信到你的信箱；每月訂購成立前也會再次寄出通知，隨時可停止，不綁約。"}
+            </p>
+          </header>
 
-        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-          <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
-            訂購明細
-          </h2>
-          <div className="mt-5 space-y-3">
-            <div className="flex items-start justify-between gap-4 rounded-[20px] bg-[#faf7f2] px-5 py-4">
-              <div>
-                <p className="text-sm font-bold text-zinc-900">
-                  {confirmedSummary.planName}
-                </p>
-                <p className="mt-1 text-sm text-zinc-500">方案</p>
-              </div>
-              <p className="text-sm font-bold text-zinc-900">
-                {formatMoney(
-                  confirmedSummary.planPriceCents,
-                  confirmedSummary.currency,
-                )}
-              </p>
-            </div>
-
-            {confirmedSummary.addons.map((addon, index) => (
-              <div
-                key={`${addon.name}-${index}`}
-                className="flex items-start justify-between gap-4 rounded-[20px] border border-[#eee5da] px-5 py-4">
+          <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+            <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
+              訂購明細
+            </h2>
+            <div className="mt-5 space-y-3">
+              <div className="flex items-start justify-between gap-4 rounded-[20px] bg-[#faf7f2] px-5 py-4">
                 <div>
                   <p className="text-sm font-bold text-zinc-900">
-                    {addon.name}
+                    {confirmedSummary.planName}
                   </p>
-                  <p className="mt-1 text-sm text-zinc-500">
-                    數量 {addon.quantity}
-                  </p>
+                  <p className="mt-1 text-sm text-zinc-500">方案</p>
                 </div>
                 <p className="text-sm font-bold text-zinc-900">
-                  {formatMoney(addon.subtotal, confirmedSummary.currency)}
+                  {formatMoney(
+                    confirmedSummary.planPriceCents,
+                    confirmedSummary.currency,
+                  )}
                 </p>
               </div>
-            ))}
 
-            {confirmedSummary.creditAppliedCents > 0 ? (
-              <div className="flex items-center justify-between rounded-[20px] border border-emerald-100 bg-emerald-50 px-5 py-4">
-                <span className="text-sm font-semibold text-emerald-800">
-                  購物金折抵
+              {confirmedSummary.addons.map((addon, index) => (
+                <div
+                  key={`${addon.name}-${index}`}
+                  className="flex items-start justify-between gap-4 rounded-[20px] border border-[#eee5da] px-5 py-4">
+                  <div>
+                    <p className="text-sm font-bold text-zinc-900">
+                      {addon.name}
+                    </p>
+                    <p className="mt-1 text-sm text-zinc-500">
+                      數量 {addon.quantity}
+                    </p>
+                  </div>
+                  <p className="text-sm font-bold text-zinc-900">
+                    {formatMoney(addon.subtotal, confirmedSummary.currency)}
+                  </p>
+                </div>
+              ))}
+
+              {confirmedSummary.creditAppliedCents > 0 ? (
+                <div className="flex items-center justify-between rounded-[20px] border border-emerald-100 bg-emerald-50 px-5 py-4">
+                  <span className="text-sm font-semibold text-emerald-800">
+                    購物金折抵
+                  </span>
+                  <span className="text-sm font-bold text-emerald-800">
+                    -{" "}
+                    {formatMoney(
+                      confirmedSummary.creditAppliedCents,
+                      confirmedSummary.currency,
+                    )}
+                  </span>
+                </div>
+              ) : null}
+
+              <div className="flex items-center justify-between rounded-[22px] bg-[#f6f1ff] px-5 py-5">
+                <span className="text-base font-semibold text-zinc-700">
+                  總金額
                 </span>
-                <span className="text-sm font-bold text-emerald-800">
-                  -{" "}
+                <span className="text-[1.45rem] font-black tracking-[-0.03em] text-[#6351dc]">
                   {formatMoney(
-                    confirmedSummary.creditAppliedCents,
+                    confirmedSummary.totalCents,
                     confirmedSummary.currency,
                   )}
                 </span>
               </div>
-            ) : null}
-
-            <div className="flex items-center justify-between rounded-[22px] bg-[#f6f1ff] px-5 py-5">
-              <span className="text-base font-semibold text-zinc-700">
-                總金額
-              </span>
-              <span className="text-[1.45rem] font-black tracking-[-0.03em] text-[#6351dc]">
-                {formatMoney(
-                  confirmedSummary.totalCents,
-                  confirmedSummary.currency,
-                )}
-              </span>
-            </div>
-          </div>
-        </section>
-
-        {(confirmedSummary.subscriberName ||
-          confirmedSummary.subscriberPhone ||
-          confirmedSummary.subscriberEmail) && (
-          <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-            <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
-              訂閱人資訊
-            </h2>
-            <div className="mt-4 rounded-[20px] bg-[#faf7f2] px-5 py-4 space-y-1 text-sm text-zinc-600">
-              {confirmedSummary.subscriberName && (
-                <p>
-                  <span className="font-semibold text-zinc-900">姓名：</span>
-                  {confirmedSummary.subscriberName}
-                </p>
-              )}
-              {confirmedSummary.subscriberPhone && (
-                <p>
-                  <span className="font-semibold text-zinc-900">電話：</span>
-                  {confirmedSummary.subscriberPhone}
-                </p>
-              )}
-              {confirmedSummary.subscriberEmail && (
-                <p>
-                  <span className="font-semibold text-zinc-900">電子郵件：</span>
-                  {confirmedSummary.subscriberEmail}
-                </p>
-              )}
             </div>
           </section>
-        )}
 
-        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-          <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
-            配送資訊
-          </h2>
-          <div className="mt-4 space-y-3 text-sm">
-            <div className="rounded-[20px] bg-[#faf7f2] px-5 py-4">
-              {logisticsSelected ? (
-                <p className="font-bold text-zinc-900">
-                  {shippingProfile.logisticsType === "CVS"
-                    ? `超商取貨｜${logisticsLabel(confirmedSummary)}`
-                    : `宅配到府｜${logisticsLabel(confirmedSummary)}`}
-                </p>
-              ) : (
-                <p className="font-bold text-zinc-900">尚未填寫收件資訊</p>
-              )}
-              {confirmedSummary.cvsStoreId?.trim() ? (
-                <div className="mt-2 space-y-1 text-zinc-600">
+          {(confirmedSummary.subscriberName ||
+            confirmedSummary.subscriberPhone ||
+            confirmedSummary.subscriberEmail) && (
+            <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+              <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
+                訂閱人資訊
+              </h2>
+              <div className="mt-4 rounded-[20px] bg-[#faf7f2] px-5 py-4 space-y-1 text-sm text-zinc-600">
+                {confirmedSummary.subscriberName && (
                   <p>
-                    門市：{confirmedSummary.cvsStoreName ?? "—"}（
-                    {confirmedSummary.cvsStoreId}）
+                    <span className="font-semibold text-zinc-900">姓名：</span>
+                    {confirmedSummary.subscriberName}
                   </p>
-                  <p>收件人：{confirmedSummary.recipientName ?? "—"}</p>
-                  <p>電話：{confirmedSummary.recipientPhone ?? "—"}</p>
-                </div>
-              ) : confirmedSummary.shippingAddress?.trim() ? (
-                <div className="mt-2 space-y-1 text-zinc-600">
-                  <p>收件人：{confirmedSummary.recipientName ?? "—"}</p>
-                  <p>電話：{confirmedSummary.recipientPhone ?? "—"}</p>
-                  <p>地址：{confirmedSummary.shippingAddress}</p>
-                </div>
-              ) : (
-                <div className="mt-2 space-y-3 text-zinc-600">
-                  <p>下一步請填寫收件資訊。</p>
-                  <button
-                    type="button"
-                    disabled={!confirmedSummary.orderId}
-                    onClick={() => {
-                      if (!confirmedSummary.orderId) return;
-                      const p = ecpayRetrySelectionParams(confirmedSummary);
-                      openEcpayInPopup(
-                        buildEcpaySelectionRedirectPath(
-                          confirmedSummary.orderId,
-                          p.logisticsType,
-                          p.method,
-                          confirmedSummary.totalCents,
-                        ),
-                      );
-                    }}
-                    className="inline-flex items-center rounded-full bg-[#6351dc] px-4 py-2 font-semibold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-50">
-                    下一步：收件方式
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
+                )}
+                {confirmedSummary.subscriberPhone && (
+                  <p>
+                    <span className="font-semibold text-zinc-900">電話：</span>
+                    {confirmedSummary.subscriberPhone}
+                  </p>
+                )}
+                {confirmedSummary.subscriberEmail && (
+                  <p>
+                    <span className="font-semibold text-zinc-900">
+                      電子郵件：
+                    </span>
+                    {confirmedSummary.subscriberEmail}
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
 
-        {needsPayment && logisticsSelected && (
+          <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+            <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
+              配送與收件
+            </h2>
+            <div className="mt-4 space-y-3 text-sm">
+              <div className="rounded-[20px] bg-[#faf7f2] px-5 py-4 text-zinc-600">
+                <div className="space-y-1 border-b border-dashed border-[#e8e0d5] pb-3">
+                  <p>
+                    <span className="font-semibold text-zinc-900">
+                      物流類型：
+                    </span>
+                    {logisticsTypeCustomerLabel(confirmedSummary)}
+                  </p>
+                  <p>
+                    <span className="font-semibold text-zinc-900">
+                      物流子類型：
+                    </span>
+                    {logisticsSubtypeCustomerLabel(
+                      confirmedSummary,
+                      logisticsSelected,
+                    )}
+                  </p>
+                </div>
+                <div className="space-y-1 pt-3">
+                  <p>
+                    <span className="font-semibold text-zinc-900">
+                      收件人：
+                    </span>
+                    {confirmedSummary.recipientName ?? "—"}
+                  </p>
+                  <p>
+                    <span className="font-semibold text-zinc-900">電話：</span>
+                    {confirmedSummary.recipientPhone ?? "—"}
+                  </p>
+                  {!logisticsSelected ? (
+                    <p className="pt-1 font-bold text-amber-900">
+                      尚未完成收件方式設定（請於綠界選擇超商或填寫宅配）。
+                    </p>
+                  ) : confirmedSummary.cvsStoreId?.trim() ? (
+                    <div className="space-y-1 pt-1">
+                      <p>
+                        <span className="font-semibold text-zinc-900">
+                          門市：
+                        </span>
+                        {confirmedSummary.cvsStoreName ?? "—"}（
+                        {confirmedSummary.cvsStoreId}）
+                      </p>
+                    </div>
+                  ) : confirmedSummary.shippingAddress?.trim() ? (
+                    <p className="pt-1">
+                      <span className="font-semibold text-zinc-900">
+                        地址：
+                      </span>
+                      {confirmedSummary.shippingAddress}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {needsPayment && !logisticsSelected ? (
+            <div className="rounded-[24px] border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
+              <p className="font-semibold">請先完成收件方式（超商或宅配）。</p>
+              <button
+                type="button"
+                disabled={!confirmedSummary.orderId}
+                onClick={() => {
+                  if (!confirmedSummary.orderId) return;
+                  const p = ecpayRetrySelectionParams(confirmedSummary);
+                  openEcpayInPopup(
+                    buildEcpaySelectionRedirectPath(
+                      confirmedSummary.orderId,
+                      p.logisticsType,
+                      p.method,
+                      confirmedSummary.totalCents,
+                    ),
+                  );
+                }}
+                className="mt-3 inline-flex items-center rounded-full bg-[#6351dc] px-4 py-2 font-semibold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-50">
+                前往綠界設定收件方式
+              </button>
+            </div>
+          ) : null}
+
+          {needsPayment && logisticsSelected && (
             <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
               <h2 className="text-[1.35rem] font-black tracking-[-0.03em] text-zinc-900">
                 付款
@@ -1028,15 +1187,18 @@ export function SubscriptionConfirmClient({
             </section>
           )}
 
-        <div className="flex">
-          <Link
-            href="/subscribe"
-            className="inline-flex h-13 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-6 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50">
-            回首頁
-          </Link>
+          <div className="flex">
+            <Link
+              href="/subscribe"
+              className="inline-flex h-13 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-6 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50">
+              回首頁
+            </Link>
+          </div>
         </div>
-      </div>
-      <EcpayWaitingOverlay open={ecpayWaiting} />
+        <EcpayWaitingOverlay
+          open={ecpayWaiting}
+          onDismiss={dismissEcpayWaiting}
+        />
       </>
     );
   }
@@ -1069,366 +1231,385 @@ export function SubscriptionConfirmClient({
 
   return (
     <>
-    <div className="relative mx-auto flex max-w-[1040px] flex-col gap-8">
-      <header className="space-y-2">
-        <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">
-          步驟 2／加購與收件
-        </p>
-        <h1 className="text-[2.1rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.4rem]">
-          加購確認
-        </h1>
-        <p className="max-w-3xl text-base font-medium leading-8 text-zinc-500">
-          選擇本期加購與購物金折抵，並填寫收件人。完成後請點「下一步：收件方式」：綠界會帶入此處填寫的「收件人」姓名與手機（與訂閱人分開；若勾選同訂閱人則兩者相同）。
-        </p>
-        <Link
-          href="/"
-          className="inline-flex text-sm font-semibold text-[#6351dc] underline-offset-4 hover:underline">
-          回到首頁
-        </Link>
-      </header>
+      <div className="relative mx-auto flex max-w-[1040px] flex-col gap-8">
+        <header className="space-y-2">
+          <p className="text-sm font-semibold tracking-[0.14em] text-[#6351dc]">
+            步驟 2／加購與收件
+          </p>
+          <h1 className="text-[2.1rem] font-black tracking-[-0.04em] text-zinc-900 sm:text-[2.4rem]">
+            加購確認
+          </h1>
+          <p className="max-w-3xl text-base font-medium leading-8 text-zinc-500">
+            選擇本期加購與購物金折抵，並填寫收件人。接下來點「下一步：收件方式」時，會
+            <strong className="font-semibold text-zinc-700">
+              另開綠界視窗
+            </strong>
+            完成超商取貨或宅配設定；請在該視窗內操作，主畫面會保留在此流程。綠界會帶入此處填寫的「收件人」姓名與手機（與訂閱人分開；若勾選同訂閱人則兩者相同）。
+          </p>
+          <Link
+            href="/"
+            className="inline-flex text-sm font-semibold text-[#6351dc] underline-offset-4 hover:underline">
+            回到首頁
+          </Link>
+        </header>
 
-      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
-          訂閱方案
-        </h2>
-        <div className="mt-4 space-y-2">
-          <p className="text-[1.45rem] font-black tracking-[-0.035em] text-zinc-900">
-            {data.plan.name}
-          </p>
-          <p className="text-sm leading-7 text-zinc-500">
-            {data.plan.description}
-          </p>
-          <p className="pt-1 text-[1.75rem] font-black tracking-[-0.035em] text-zinc-900">
-            {formatMoney(data.plan.price_cents, planCurrency)}
-            <span className="ml-2 text-base font-medium text-zinc-500">
-              ／{billingIntervalLabel(data.plan.billing_interval)}
-            </span>
-          </p>
-        </div>
-      </section>
-
-      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
-          購物金
-        </h2>
-        <p className="mt-1 text-sm leading-7 text-zinc-500">
-          本期可用（結帳幣值以方案為準顯示）
-        </p>
-        <p className="mt-3 text-[1.45rem] font-black tracking-[-0.03em] text-emerald-700">
-          你有 {formatMoney(available, planCurrency)} 可用
-        </p>
-        {totalCreditRequested > 0 && (
-          <p className="mt-2 text-sm text-zinc-600">
-            本次加購折抵合計：{formatMoney(totalCreditRequested, planCurrency)}
-          </p>
-        )}
-      </section>
-
-      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
           <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
-            可加購商品
+            訂閱方案
           </h2>
-          <span className="text-sm font-medium text-zinc-500">
-            加購小計 {formatMoney(addonPreviewTotal, addonCurrency)}
-          </span>
-        </div>
-        <p className="mt-2 text-sm leading-7 text-zinc-500">
-          預設不加購（數量為 0）。有加購時可為每一項分配折抵金額。
-        </p>
-        <div className="mt-4 space-y-8">
-          {addonGroups.map((group) => (
-            <section key={group.key}>
-              <h3 className="border-b border-[#eee5da] pb-3 text-base font-bold text-zinc-800">
-                {group.title}
-              </h3>
-              <ul className="divide-y divide-[#f1ebe3]">
-                {group.items.map((p) => {
-                  const q = addonQty[p.id] ?? 0;
-                  const unit = addonUnitPriceCents(p);
-                  const list = listPriceCents(p);
-                  const savePerUnit =
-                    list != null && list > unit ? list - unit : 0;
-                  return (
-                    <li
-                      key={p.id}
-                      className="flex flex-col gap-5 py-6 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[1.22rem] font-black tracking-[-0.025em] text-zinc-900">
-                          {p.name}
-                        </p>
-                        <p className="mt-1 text-sm leading-7 text-zinc-500">
-                          {p.description}
-                        </p>
-                        <div className="mt-2 flex flex-wrap items-baseline gap-2 text-base">
-                          <span className="font-bold text-zinc-800">
-                            加購價 {formatMoney(unit, p.currency)}
-                          </span>
-                          {list != null && list > unit && (
-                            <>
-                              <span className="text-zinc-400 line-through">
-                                {formatMoney(list, p.currency)}
-                              </span>
-                              <span className="text-emerald-700">
-                                每單位省 {formatMoney(savePerUnit, p.currency)}
-                                {q > 0
-                                  ? ` · 本期共省 ${formatMoney(savePerUnit * q, p.currency)}`
-                                  : ""}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 flex-col gap-4 sm:w-[250px]">
-                        <label className="text-sm font-semibold text-zinc-500">
-                          數量
-                          <div className="mt-2">
-                            <QuantityStepper
-                              value={q}
-                              disabled={!canEdit || busy}
-                              onDecrease={() => setQty(p.id, q - 1)}
-                              onIncrease={() => setQty(p.id, q + 1)}
-                            />
-                          </div>
-                        </label>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
-          總金額確認
-        </h2>
-        <div className="mt-5 space-y-4">
-          <div className="rounded-[22px] bg-[#faf7f2] px-5 py-4">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm font-bold text-zinc-900">
-                  {data.plan.name}
-                </p>
-                <p className="mt-1 text-sm text-zinc-500">方案金額</p>
-              </div>
-              <p className="text-sm font-bold text-zinc-900">
-                {formatMoney(planSubtotal, planCurrency)}
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center justify-between text-sm font-semibold text-zinc-500">
-              <span>方案 + 加購商品</span>
-              <span>
-                {selectedAddonLines.length === 0
-                  ? "無加購"
-                  : `${selectedAddonLines.length} 項加購`}
+          <div className="mt-4 space-y-2">
+            <p className="text-[1.45rem] font-black tracking-[-0.035em] text-zinc-900">
+              {data.plan.name}
+            </p>
+            <p className="text-sm leading-7 text-zinc-500">
+              {data.plan.description}
+            </p>
+            <p className="pt-1 text-[1.75rem] font-black tracking-[-0.035em] text-zinc-900">
+              {formatMoney(data.plan.price_cents, planCurrency)}
+              <span className="ml-2 text-base font-medium text-zinc-500">
+                ／{billingIntervalLabel(data.plan.billing_interval)}
               </span>
-            </div>
-            {selectedAddonLines.length === 0 ? (
-              <div className="rounded-[22px] border border-dashed border-[#e5ddd2] px-5 py-4 text-sm text-zinc-400">
-                目前沒有加購商品
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {selectedAddonLines.map(
-                  ({ product, quantity, subtotal, credit }) => (
-                    <div
-                      key={product.id}
-                      className="rounded-[22px] border border-[#eee5da] bg-white px-5 py-4">
-                      <div className="flex items-start justify-between gap-4">
-                        <div>
-                          <p className="text-sm font-bold text-zinc-900">
-                            {product.name}
-                          </p>
-                          <p className="mt-1 text-sm text-zinc-500">
-                            數量 {quantity}
-                          </p>
-                          {credit > 0 ? (
-                            <p className="mt-1 text-sm font-semibold text-emerald-700">
-                              扣抵購物金 {formatMoney(credit, product.currency)}
-                            </p>
-                          ) : null}
-                        </div>
-                        <p className="text-sm font-bold text-zinc-900">
-                          {formatMoney(subtotal, product.currency)}
-                        </p>
-                      </div>
-                    </div>
-                  ),
-                )}
-              </div>
-            )}
+            </p>
           </div>
+        </section>
 
-          <div className="rounded-[24px] bg-[#f6f1ff] px-5 py-5">
-            <div className="space-y-2 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-500">方案金額</span>
-                <span className="font-bold text-zinc-900">
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+          <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
+            購物金
+          </h2>
+          <p className="mt-1 text-sm leading-7 text-zinc-500">
+            本期可用（結帳幣值以方案為準顯示）
+          </p>
+          <p className="mt-3 text-[1.45rem] font-black tracking-[-0.03em] text-emerald-700">
+            你有 {formatMoney(available, planCurrency)} 可用
+          </p>
+          {totalCreditRequested > 0 && (
+            <p className="mt-2 text-sm text-zinc-600">
+              本次加購折抵合計：
+              {formatMoney(totalCreditRequested, planCurrency)}
+            </p>
+          )}
+        </section>
+
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+          <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
+              可加購商品
+            </h2>
+            <span className="text-sm font-medium text-zinc-500">
+              加購小計 {formatMoney(addonPreviewTotal, addonCurrency)}
+            </span>
+          </div>
+          <p className="mt-2 text-sm leading-7 text-zinc-500">
+            預設不加購（數量為 0）。有加購時可為每一項分配折抵金額。
+          </p>
+          <div className="mt-4 space-y-8">
+            {addonGroups.map((group) => (
+              <section key={group.key}>
+                <h3 className="border-b border-[#eee5da] pb-3 text-base font-bold text-zinc-800">
+                  {group.title}
+                </h3>
+                <ul className="divide-y divide-[#f1ebe3]">
+                  {group.items.map((p) => {
+                    const q = addonQty[p.id] ?? 0;
+                    const unit = addonUnitPriceCents(p);
+                    const list = listPriceCents(p);
+                    const savePerUnit =
+                      list != null && list > unit ? list - unit : 0;
+                    return (
+                      <li
+                        key={p.id}
+                        className="flex flex-col gap-5 py-6 sm:flex-row sm:items-start sm:justify-between">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-[1.22rem] font-black tracking-[-0.025em] text-zinc-900">
+                            {p.name}
+                          </p>
+                          <p className="mt-1 text-sm leading-7 text-zinc-500">
+                            {p.description}
+                          </p>
+                          <div className="mt-2 flex flex-wrap items-baseline gap-2 text-base">
+                            <span className="font-bold text-zinc-800">
+                              加購價 {formatMoney(unit, p.currency)}
+                            </span>
+                            {list != null && list > unit && (
+                              <>
+                                <span className="text-zinc-400 line-through">
+                                  {formatMoney(list, p.currency)}
+                                </span>
+                                <span className="text-emerald-700">
+                                  每單位省{" "}
+                                  {formatMoney(savePerUnit, p.currency)}
+                                  {q > 0
+                                    ? ` · 本期共省 ${formatMoney(savePerUnit * q, p.currency)}`
+                                    : ""}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 flex-col gap-4 sm:w-[250px]">
+                          <label className="text-sm font-semibold text-zinc-500">
+                            數量
+                            <div className="mt-2">
+                              <QuantityStepper
+                                value={q}
+                                disabled={!canEdit || busy}
+                                onDecrease={() => setQty(p.id, q - 1)}
+                                onIncrease={() => setQty(p.id, q + 1)}
+                              />
+                            </div>
+                          </label>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+          <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
+            總金額確認
+          </h2>
+          <div className="mt-5 space-y-4">
+            <div className="rounded-[22px] bg-[#faf7f2] px-5 py-4">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-sm font-bold text-zinc-900">
+                    {data.plan.name}
+                  </p>
+                  <p className="mt-1 text-sm text-zinc-500">方案金額</p>
+                </div>
+                <p className="text-sm font-bold text-zinc-900">
                   {formatMoney(planSubtotal, planCurrency)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-500">加購商品小計</span>
-                <span className="font-bold text-zinc-900">
-                  {formatMoney(addonPreviewTotal, addonCurrency)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-zinc-500">扣抵的購物金（加購商品）</span>
-                <span className="font-bold text-emerald-700">
-                  - {formatMoney(totalCreditRequested, addonCurrency)}
-                </span>
+                </p>
               </div>
             </div>
-            <div className="mt-4">
-              <label className="text-sm font-semibold text-zinc-500">
-                統一輸入本次要扣的購物金（最多{" "}
-                {formatMoney(maxAddonCreditAllowed, addonCurrency)}）
-                <div className="mt-2">
-                  <CreditInput
-                    disabled={!canEdit || busy || addonPreviewTotal <= 0}
-                    value={
-                      requestedAddonCreditCents === 0
-                        ? "0"
-                        : centsToYuanInputValue(totalCreditRequested)
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-sm font-semibold text-zinc-500">
+                <span>方案 + 加購商品</span>
+                <span>
+                  {selectedAddonLines.length === 0
+                    ? "無加購"
+                    : `${selectedAddonLines.length} 項加購`}
+                </span>
+              </div>
+              {selectedAddonLines.length === 0 ? (
+                <div className="rounded-[22px] border border-dashed border-[#e5ddd2] px-5 py-4 text-sm text-zinc-400">
+                  目前沒有加購商品
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {selectedAddonLines.map(
+                    ({ product, quantity, subtotal, credit }) => (
+                      <div
+                        key={product.id}
+                        className="rounded-[22px] border border-[#eee5da] bg-white px-5 py-4">
+                        <div className="flex items-start justify-between gap-4">
+                          <div>
+                            <p className="text-sm font-bold text-zinc-900">
+                              {product.name}
+                            </p>
+                            <p className="mt-1 text-sm text-zinc-500">
+                              數量 {quantity}
+                            </p>
+                            {credit > 0 ? (
+                              <p className="mt-1 text-sm font-semibold text-emerald-700">
+                                扣抵購物金{" "}
+                                {formatMoney(credit, product.currency)}
+                              </p>
+                            ) : null}
+                          </div>
+                          <p className="text-sm font-bold text-zinc-900">
+                            {formatMoney(subtotal, product.currency)}
+                          </p>
+                        </div>
+                      </div>
+                    ),
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-[24px] bg-[#f6f1ff] px-5 py-5">
+              <div className="space-y-2 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-zinc-500">方案金額</span>
+                  <span className="font-bold text-zinc-900">
+                    {formatMoney(planSubtotal, planCurrency)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#6351dc]">
+                    加購商品小計（可以購物金扣抵）
+                  </span>
+                  <span className="font-bold text-[#6351dc]">
+                    {formatMoney(addonPreviewTotal, addonCurrency)}
+                  </span>
+                </div>
+              </div>
+              <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-zinc-800">
+                    扣抵購物金
+                    <span className="font-normal text-zinc-500">
+                      （餘額：
+                      {formatMoney(creditBalanceAfterDraft, addonCurrency)}）
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={
+                      !canEdit ||
+                      busy ||
+                      addonPreviewTotal <= 0 ||
+                      maxAddonCreditAllowed <= 0
                     }
-                    onChange={(raw) => {
-                      const trimmed = raw.trim();
-                      if (trimmed === "") {
-                        setRequestedAddonCreditCents(0);
-                        return;
-                      }
-                      const yuan = Number.parseFloat(trimmed.replace(/,/g, ""));
-                      if (!Number.isFinite(yuan) || yuan < 0) return;
-                      setRequestedAddonCreditCents(
-                        Math.min(yuanToCents(yuan), maxAddonCreditAllowed),
-                      );
-                    }}
+                    onClick={() =>
+                      setRequestedAddonCreditCents(maxAddonCreditAllowed)
+                    }
+                    className="inline-flex shrink-0 items-center rounded-full border border-[#6351dc] bg-white px-3 py-1 text-xs font-bold text-[#6351dc] shadow-sm transition hover:bg-[#f6f1ff] disabled:cursor-not-allowed disabled:border-zinc-200 disabled:text-zinc-400 disabled:shadow-none">
+                    全部扣抵
+                  </button>
+                </div>
+                <div className="w-full shrink-0 sm:w-[160px]">
+                  <CreditInput
+                    disabled={!canEdit || busy}
+                    wrapperClassName="bg-white"
+                    committedCents={requestedAddonCreditCents}
+                    maxCents={maxAddonCreditAllowed}
+                    onCommit={(cents) => setRequestedAddonCreditCents(cents)}
                   />
                 </div>
+              </div>
+              {addonPreviewTotal <= 0 && canEdit && !busy ? (
+                <p className="mt-2 text-xs leading-relaxed text-zinc-500">
+                  請先在上方「可加購商品」設定數量，即可使用「全部扣抵」或輸入購物金（扣抵上限為加購小計）。
+                </p>
+              ) : null}
+              <div className="mt-4 flex items-center justify-between border-t border-[#ddd3fb] pt-4">
+                <span className="text-base font-semibold text-zinc-700">
+                  總金額確認
+                </span>
+                <span className="text-[1.6rem] font-black tracking-[-0.03em] text-[#6351dc]">
+                  {formatMoney(orderTotal, planCurrency)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+          <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
+            訂閱人資訊
+          </h2>
+          <p className="mt-1 text-sm leading-7 text-zinc-500">
+            以下為你在首頁填寫的訂閱人資料；若要修改請回首頁重新建立訂閱流程。
+          </p>
+          <div className="mt-4 space-y-1 rounded-[20px] bg-[#faf7f2] px-5 py-4 text-sm text-zinc-600">
+            <p>
+              <span className="font-semibold text-zinc-900">姓名：</span>
+              {subscriberName || data.user_display_name || "—"}
+            </p>
+            <p>
+              <span className="font-semibold text-zinc-900">手機：</span>
+              {subscriberPhone || data.user_phone || "—"}
+            </p>
+            <p>
+              <span className="font-semibold text-zinc-900">電子郵件：</span>
+              {data.user_email ?? "—"}
+            </p>
+          </div>
+        </section>
+
+        <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
+          <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
+            收件人
+          </h2>
+          <label className="mt-4 flex cursor-pointer items-center gap-2.5">
+            <input
+              type="checkbox"
+              checked={recipientSameAsSubscriber}
+              onChange={(e) => setRecipientSameAsSubscriber(e.target.checked)}
+              disabled={!canEdit || busy}
+              className="h-4 w-4 rounded border-[#e5ddd2] accent-[#6351dc]"
+            />
+            <span className="text-sm font-semibold text-zinc-700">
+              同訂閱人
+            </span>
+          </label>
+          {!recipientSameAsSubscriber && (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-1.5">
+                <span className="text-sm font-semibold text-zinc-600">
+                  收件人姓名
+                </span>
+                <input
+                  type="text"
+                  value={recipientName}
+                  onChange={(e) => setRecipientName(e.target.value)}
+                  placeholder="請輸入收件人姓名"
+                  disabled={!canEdit || busy}
+                  className="rounded-xl border border-[#e5ddd2] bg-[#faf7f2] px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#6351dc]/30 disabled:opacity-50"
+                />
+              </label>
+              <label className="flex flex-col gap-1.5">
+                <span className="text-sm font-semibold text-zinc-600">
+                  收件人電話
+                </span>
+                <input
+                  type="tel"
+                  value={recipientPhone}
+                  onChange={(e) => setRecipientPhone(e.target.value)}
+                  placeholder="請輸入收件人手機號碼"
+                  disabled={!canEdit || busy}
+                  className="rounded-xl border border-[#e5ddd2] bg-[#faf7f2] px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#6351dc]/30 disabled:opacity-50"
+                />
               </label>
             </div>
-            <div className="mt-4 flex items-center justify-between border-t border-[#ddd3fb] pt-4">
-              <span className="text-base font-semibold text-zinc-700">
-                總金額確認
-              </span>
-              <span className="text-[1.6rem] font-black tracking-[-0.03em] text-[#6351dc]">
-                {formatMoney(orderTotal, planCurrency)}
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
+          )}
+        </section>
 
-      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
-          訂閱人資訊
-        </h2>
-        <p className="mt-1 text-sm leading-7 text-zinc-500">
-          以下為你在首頁填寫的訂閱人資料；若要修改請回首頁重新建立訂閱流程。
-        </p>
-        <div className="mt-4 space-y-1 rounded-[20px] bg-[#faf7f2] px-5 py-4 text-sm text-zinc-600">
-          <p>
-            <span className="font-semibold text-zinc-900">姓名：</span>
-            {subscriberName || data.user_display_name || "—"}
+        {message && (
+          <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            {message}
           </p>
-          <p>
-            <span className="font-semibold text-zinc-900">手機：</span>
-            {subscriberPhone || data.user_phone || "—"}
+        )}
+        {error && (
+          <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+            {error}
           </p>
-          <p>
-            <span className="font-semibold text-zinc-900">電子郵件：</span>
-            {data.user_email ?? "—"}
+        )}
+        {!canEdit && (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            此週期已確認或已出帳，無法再次編輯加購與折抵。
           </p>
-        </div>
-      </section>
+        )}
 
-      <section className="rounded-[28px] border border-[#e8e0d5] bg-white p-7 shadow-[0_12px_30px_rgba(36,26,77,0.06)]">
-        <h2 className="text-[1.45rem] font-black tracking-[-0.03em] text-zinc-900">
-          收件人
-        </h2>
-        <label className="mt-4 flex cursor-pointer items-center gap-2.5">
-          <input
-            type="checkbox"
-            checked={recipientSameAsSubscriber}
-            onChange={(e) => setRecipientSameAsSubscriber(e.target.checked)}
-            disabled={!canEdit || busy}
-            className="h-4 w-4 rounded border-[#e5ddd2] accent-[#6351dc]"
-          />
-          <span className="text-sm font-semibold text-zinc-700">同訂閱人</span>
-        </label>
-        {!recipientSameAsSubscriber && (
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-semibold text-zinc-600">
-                收件人姓名
-              </span>
-              <input
-                type="text"
-                value={recipientName}
-                onChange={(e) => setRecipientName(e.target.value)}
-                placeholder="請輸入收件人姓名"
-                disabled={!canEdit || busy}
-                className="rounded-xl border border-[#e5ddd2] bg-[#faf7f2] px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#6351dc]/30 disabled:opacity-50"
-              />
-            </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-sm font-semibold text-zinc-600">
-                收件人電話
-              </span>
-              <input
-                type="tel"
-                value={recipientPhone}
-                onChange={(e) => setRecipientPhone(e.target.value)}
-                placeholder="請輸入收件人手機號碼"
-                disabled={!canEdit || busy}
-                className="rounded-xl border border-[#e5ddd2] bg-[#faf7f2] px-4 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-[#6351dc]/30 disabled:opacity-50"
-              />
-            </label>
+        {canEdit && (
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <Link
+              href={`/subscribe?plan=${encodeURIComponent(data.plan.slug)}`}
+              className="inline-flex h-13 flex-1 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-6 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50">
+              回首頁
+            </Link>
+            <button
+              type="button"
+              onClick={() => void postConfirm()}
+              disabled={busy}
+              className="inline-flex h-13 flex-2 items-center justify-center rounded-full bg-[#6351dc] px-6 text-sm font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-60">
+              {busy ? "處理中…" : "下一步：收件方式"}
+            </button>
           </div>
         )}
-      </section>
-
-      {message && (
-        <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-          {message}
-        </p>
-      )}
-      {error && (
-        <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          {error}
-        </p>
-      )}
-      {!canEdit && (
-        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          此週期已確認或已出帳，無法再次編輯加購與折抵。
-        </p>
-      )}
-
-      {canEdit && (
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <Link
-            href={`/subscribe?plan=${encodeURIComponent(data.plan.slug)}`}
-            className="inline-flex h-13 flex-1 items-center justify-center rounded-full border border-[#ded4c7] bg-white px-6 text-sm font-bold text-zinc-800 shadow-sm transition hover:bg-zinc-50">
-            回首頁
-          </Link>
-          <button
-            type="button"
-            onClick={() => void postConfirm()}
-            disabled={busy}
-            className="inline-flex h-13 flex-2 items-center justify-center rounded-full bg-[#6351dc] px-6 text-sm font-bold text-white shadow-[0_18px_40px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-60">
-            {busy ? "處理中…" : "下一步：收件方式"}
-          </button>
-        </div>
-      )}
-    </div>
-    <EcpayWaitingOverlay open={ecpayWaiting} />
+      </div>
+      <EcpayWaitingOverlay
+        open={ecpayWaiting}
+        onDismiss={dismissEcpayWaiting}
+      />
     </>
   );
 }
@@ -1468,23 +1649,60 @@ function QuantityStepper({
 }
 
 function CreditInput({
-  value,
+  committedCents,
+  maxCents,
   disabled,
-  onChange,
+  onCommit,
+  wrapperClassName = "bg-[#fbf8f4]",
 }: {
-  value: string;
+  committedCents: number;
+  maxCents: number;
   disabled: boolean;
-  onChange: (value: string) => void;
+  onCommit: (cents: number) => void;
+  wrapperClassName?: string;
 }) {
+  const formatted = centsToYuanInputValue(committedCents);
+  const [draft, setDraft] = useState(formatted);
+  useEffect(() => {
+    setDraft(formatted);
+  }, [formatted]);
+
   return (
-    <div className="flex items-center rounded-[18px] border border-[#e5ddd2] bg-[#fbf8f4] px-4 py-3">
+    <div
+      className={`flex items-center rounded-[18px] border border-[#e5ddd2] px-4 py-3 ${wrapperClassName}`}>
       <span className="text-base font-bold text-zinc-400">$</span>
       <input
         type="text"
         inputMode="decimal"
         disabled={disabled}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
+        value={draft}
+        onChange={(e) => {
+          if (disabled) return;
+          const raw = e.target.value;
+          setDraft(raw);
+          const trimmed = raw.trim().replace(/,/g, "");
+          if (trimmed === "" || trimmed === ".") return;
+          const yuan = Number.parseFloat(trimmed);
+          if (!Number.isFinite(yuan) || yuan < 0) return;
+          onCommit(Math.min(yuanToCents(yuan), maxCents));
+        }}
+        onBlur={() => {
+          if (disabled) return;
+          const trimmed = draft.trim().replace(/,/g, "");
+          if (trimmed === "" || trimmed === ".") {
+            onCommit(0);
+            setDraft("0");
+            return;
+          }
+          const yuan = Number.parseFloat(trimmed);
+          if (!Number.isFinite(yuan) || yuan < 0) {
+            setDraft(centsToYuanInputValue(committedCents));
+            return;
+          }
+          const cents = Math.min(yuanToCents(yuan), maxCents);
+          onCommit(cents);
+          setDraft(centsToYuanInputValue(cents));
+        }}
         className="ml-2 w-full bg-transparent text-right text-base font-bold text-zinc-900 outline-none placeholder:text-zinc-300 disabled:opacity-50"
         placeholder="0"
       />

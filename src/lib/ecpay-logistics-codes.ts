@@ -63,11 +63,36 @@ export function ecpayLogisticsLabelFromSubType(
   value: string | null | undefined,
 ): string {
   const v = (value ?? "").trim().toUpperCase();
+  if (v === "UNIMARTFREEZE" || (v.startsWith("UNIMART") && v.includes("FREEZE")))
+    return "7-ELEVEN 冷凍店取";
   if (v.startsWith("UNIMART")) return "7-ELEVEN";
   if (v.startsWith("FAMI")) return "全家";
   if (v.startsWith("HILIFE")) return "萊爾富";
-  if (v.startsWith("OKMART")) return "OK";
+  if (v.startsWith("OKMART")) return "OK Mart";
   if (v === "TCAT") return "黑貓";
   if (v === "POST") return "郵局";
+  return "—";
+}
+
+/** Operator-facing label (docs: display-rules — Admin column). */
+export function ecpayLogisticsAdminLabel(
+  logisticsType: EcpayLogisticsType | null,
+  subtype: string | null | undefined,
+): string {
+  const v = (subtype ?? "").trim().toUpperCase();
+  if (logisticsType === "HOME") {
+    if (v === "POST") return "Home Delivery / Post";
+    if (v === "TCAT") return "Home Delivery / Black Cat";
+    return "Home Delivery";
+  }
+  if (logisticsType === "CVS") {
+    if (v === "UNIMARTFREEZE" || (v.startsWith("UNIMART") && v.includes("FREEZE")))
+      return "ECPay CVS / 7-ELEVEN Frozen";
+    if (v.startsWith("UNIMART") || v === "UNIMARTC2C") return "ECPay CVS / 7-ELEVEN";
+    if (v.startsWith("FAMI") || v === "FAMIC2C") return "ECPay CVS / FamilyMart";
+    if (v.startsWith("HILIFE") || v === "HILIFEC2C") return "ECPay CVS / Hi-Life";
+    if (v.startsWith("OKMART") || v === "OKMARTC2C") return "ECPay CVS / OK Mart";
+    return "ECPay CVS";
+  }
   return "—";
 }

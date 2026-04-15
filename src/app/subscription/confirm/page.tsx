@@ -1,82 +1,7 @@
 import { ensureOrderConfirmationEmail, getOrderById } from "@/lib/payments";
-import {
-  buildEcpaySelectionRedirectPath,
-  hasCompletedEcpayLogisticsSelection,
-  isHomeEcpayCommittedOnOrder,
-} from "@/lib/logistics-v2-shared";
-import { normalizeEcpayLogisticsSubType } from "@/lib/ecpay-logistics-codes";
-import { deriveShippingProfile } from "@/lib/shipping-profile";
-import { createServiceRoleClient } from "@/lib/supabase/service-role";
-import type { Order } from "@/types/database";
-import { redirect } from "next/navigation";
 import { SubscriptionConfirmClient } from "./confirm-client";
 
 export const dynamic = "force-dynamic";
-
-/** 超商：未選店前導向綠界；宅配：未完成綠界選單前導向綠界（metadata 或訂單 carrier+地址 判斷）。 */
-async function getPendingEcpayLogisticsRedirectPath(order: Order): Promise<string | null> {
-  /** 已付款：不再導向綠界物流（完成頁不應再進選店／宅配表單）。 */
-  if (order.payment_status === "paid") {
-    return null;
-  }
-
-  const shippingProfile = deriveShippingProfile(order);
-  const hasCvsStore = shippingProfile.hasCvsStore;
-
-  let cvsPickup = false;
-  let cvsMethod = normalizeEcpayLogisticsSubType(null, "CVS");
-  let homeMethod = normalizeEcpayLogisticsSubType(null, "HOME");
-  if (order.subscription_id) {
-    const supabase = createServiceRoleClient();
-    const { data: sub } = await supabase
-      .from("subscriptions")
-      .select("metadata")
-      .eq("id", order.subscription_id)
-      .maybeSingle();
-    const d = (sub?.metadata as Record<string, unknown> | undefined)?.delivery;
-    if (d && typeof d === "object") {
-      const rec = d as Record<string, unknown>;
-      if (rec.type === "cvs_pickup") {
-        cvsPickup = true;
-        const st = rec.cvs_subtype;
-        if (typeof st === "string" && st.trim()) cvsMethod = normalizeEcpayLogisticsSubType(st, "CVS");
-      }
-      const hm = rec.home_subtype ?? rec.carrier_subtype;
-      if (typeof hm === "string" && hm.trim()) homeMethod = normalizeEcpayLogisticsSubType(hm, "HOME");
-    }
-  }
-
-  const looksCvsOrder =
-    cvsPickup ||
-    shippingProfile.logisticsType === "CVS" ||
-    order.shipping_carrier === "ecpay_cvs" ||
-    /C2C|CVS|UNIMART|FAMI|OKMART/i.test(order.shipping_method ?? "");
-
-  const carrier = (order.shipping_carrier ?? "").toLowerCase();
-  const looksHomeOrder =
-    !looksCvsOrder &&
-    (shippingProfile.logisticsType === "HOME" ||
-      order.shipping_method?.toLowerCase() === "home_delivery" ||
-      carrier === "tcat" ||
-      carrier === "post" ||
-      carrier === "ecpay_home");
-
-  if (looksCvsOrder && !hasCvsStore) {
-    /** client-return 已寫入 ecpay_v2 但 create/query 失敗時可能尚無 cvs_store_id 欄位，避免無限回綠界。 */
-    if (hasCompletedEcpayLogisticsSelection(order)) {
-      return null;
-    }
-    return buildEcpaySelectionRedirectPath(order.id, "CVS", cvsMethod, order.total_cents);
-  }
-  const homeLogisticsDone =
-    hasCompletedEcpayLogisticsSelection(order) ||
-    isHomeEcpayCommittedOnOrder(order) ||
-    shippingProfile.hasHomeAddress;
-  if (looksHomeOrder && !homeLogisticsDone) {
-    return buildEcpaySelectionRedirectPath(order.id, "HOME", homeMethod, order.total_cents);
-  }
-  return null;
-}
 
 export default async function SubscriptionConfirmPage({
   searchParams,
@@ -94,8 +19,8 @@ export default async function SubscriptionConfirmPage({
   const paidReturnParam = Array.isArray(paidReturnRaw) ? paidReturnRaw[0] : paidReturnRaw;
   const truthyQuery = (v: string | undefined) =>
     v === "1" || v?.toLowerCase() === "true" || v?.toLowerCase() === "yes";
-  /** 金流 OrderResultURL 成功時帶 paidReturn=1，略過物流 redirect（ReturnURL 可能尚未寫入 paid）。 */
-  const skipLogisticsRedirect =
+  /** 綠界物流／金流 popup 回傳後可能帶 `logisticsDone` 或 `paidReturn`；自網址列移除避免重複處理。 */
+  const stripLogisticsQueryFromUrl =
     truthyQuery(logisticsDoneParam) || truthyQuery(paidReturnParam);
 
   if (orderId) {
@@ -113,10 +38,6 @@ export default async function SubscriptionConfirmPage({
           />
         </div>
       );
-    }
-    if (!skipLogisticsRedirect) {
-      const logisticsRedirect = await getPendingEcpayLogisticsRedirectPath(order);
-      if (logisticsRedirect) redirect(logisticsRedirect);
     }
 
     const phase = order.payment_status === "paid" ? ("complete" as const) : ("review_pay" as const);
@@ -140,7 +61,7 @@ export default async function SubscriptionConfirmPage({
           orderId={orderId}
           orderLandingPhase={phase}
           initialOrderSummary={null}
-          stripLogisticsDoneFromUrl={skipLogisticsRedirect}
+          stripLogisticsDoneFromUrl={stripLogisticsQueryFromUrl}
         />
       </div>
     );

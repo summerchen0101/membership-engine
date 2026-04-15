@@ -1,5 +1,6 @@
 "use client";
 
+import { EcpayCheckoutPopupButton } from "@/components/EcpayCheckoutPopupButton";
 import { formatDateYmd } from "@/lib/date-display";
 import { formatMoney } from "@/lib/format-money";
 import type { AdminOrderRow } from "@/types/admin";
@@ -21,7 +22,8 @@ export function TestPaymentCard({ rows }: { rows: AdminOrderRow[] }) {
       <div className="max-w-xl rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
         <h2 className="text-lg font-semibold text-zinc-900">測試金流</h2>
         <p className="mt-1 text-sm leading-7 text-zinc-500">
-          這裡會列出目前尚未付款的訂單。點擊後會直接導向綠界測試金流，不需要重走完整下單流程。
+          這裡會列出目前尚未付款的訂單。點擊後會以<strong className="font-semibold text-zinc-700">彈出視窗</strong>
+          開啟綠界測試金流，不需要重走完整下單流程。
         </p>
         <label className="mt-5 block text-xs font-medium text-zinc-600">
           搜尋訂單或會員
@@ -53,14 +55,12 @@ export function TestPaymentCard({ rows }: { rows: AdminOrderRow[] }) {
                 </p>
               </div>
               <div className="flex flex-wrap gap-3">
-                <a
-                  href={`/api/payments/ecpay/checkout?orderId=${encodeURIComponent(row.id)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <EcpayCheckoutPopupButton
+                  orderId={row.id}
                   className="inline-flex items-center justify-center rounded-full bg-[#2f9e69] px-5 py-2.5 text-sm font-bold text-white shadow-[0_12px_24px_rgba(47,158,105,0.22)] transition hover:bg-[#27885a]"
                 >
                   前往綠界測試付款
-                </a>
+                </EcpayCheckoutPopupButton>
               </div>
             </div>
           ))
