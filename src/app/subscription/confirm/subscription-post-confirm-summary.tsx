@@ -17,12 +17,16 @@ export function SubscriptionPostConfirmSummaryView({
   summary,
   openEcpayInPopup,
   ecpayWaiting,
-  dismissEcpayOverlay,
+  ecpayMode,
+  reopenEcpayPopup,
+  confirmPaidManually,
 }: {
   summary: ConfirmedSummary;
-  openEcpayInPopup: (path: string) => void;
+  openEcpayInPopup: (path: string, mode?: import("./use-ecpay-popup").EcpayMode, orderId?: string) => void;
   ecpayWaiting: boolean;
-  dismissEcpayOverlay: () => void;
+  ecpayMode: import("./use-ecpay-popup").EcpayMode;
+  reopenEcpayPopup: () => void;
+  confirmPaidManually: () => Promise<void>;
 }) {
   const needsPayment = summary.paymentRequired && summary.orderId;
   const logisticsSelected = subscriptionFlowLogisticsComplete(summary);
@@ -219,6 +223,7 @@ export function SubscriptionPostConfirmSummaryView({
                     p.method,
                     summary.totalCents,
                   ),
+                  "logistics",
                 );
               }}
               className="mt-3 inline-flex items-center rounded-full bg-[#6351dc] px-4 py-2 font-semibold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4] disabled:cursor-not-allowed disabled:opacity-50">
@@ -238,6 +243,8 @@ export function SubscriptionPostConfirmSummaryView({
                 onClick={() =>
                   openEcpayInPopup(
                     `/api/payments/ecpay/checkout?orderId=${encodeURIComponent(summary.orderId!)}`,
+                    "payment",
+                    summary.orderId!,
                   )
                 }
                 className="inline-flex items-center rounded-full bg-[#6351dc] px-4 py-2 font-semibold text-white shadow-[0_12px_24px_rgba(99,81,220,0.24)] transition hover:bg-[#5543d4]">
@@ -257,7 +264,9 @@ export function SubscriptionPostConfirmSummaryView({
       </div>
       <EcpayWaitingOverlay
         open={ecpayWaiting}
-        onDismiss={dismissEcpayOverlay}
+        mode={ecpayMode}
+        onReopen={reopenEcpayPopup}
+        onConfirmPaid={confirmPaidManually}
       />
     </>
   );

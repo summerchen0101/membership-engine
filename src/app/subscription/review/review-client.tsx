@@ -58,7 +58,9 @@ export function SubscriptionReviewClient({
   const [summaryLoading, setSummaryLoading] = useState(false);
   const router = useRouter();
   const effectiveOrderId = orderId || data?.order_id || "";
-  const { openEcpayInPopup, ecpayWaiting, dismissEcpayWaiting } = useEcpayPopup();
+  const { openEcpayInPopup, ecpayWaiting, ecpayMode, reopenEcpayPopup, confirmPaidManually } = useEcpayPopup({
+    onPaymentConfirmed: () => window.location.reload(),
+  });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -304,7 +306,9 @@ export function SubscriptionReviewClient({
         summary={confirmedSummary}
         openEcpayInPopup={openEcpayInPopup}
         ecpayWaiting={ecpayWaiting}
-        dismissEcpayOverlay={dismissEcpayWaiting}
+        ecpayMode={ecpayMode}
+        reopenEcpayPopup={reopenEcpayPopup}
+        confirmPaidManually={confirmPaidManually}
       />
     );
   }
@@ -714,7 +718,9 @@ export function SubscriptionReviewClient({
       </div>
       <EcpayWaitingOverlay
         open={ecpayWaiting}
-        onDismiss={dismissEcpayWaiting}
+        mode={ecpayMode}
+        onReopen={reopenEcpayPopup}
+        onConfirmPaid={confirmPaidManually}
       />
     </>
   );

@@ -25,7 +25,9 @@ export function SubscriptionShippingClient({
     useState<ConfirmedSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
-  const { openEcpayInPopup, ecpayWaiting, dismissEcpayWaiting } = useEcpayPopup();
+  const { openEcpayInPopup, ecpayWaiting, ecpayMode, reopenEcpayPopup, confirmPaidManually } = useEcpayPopup({
+    onPaymentConfirmed: () => window.location.reload(),
+  });
 
   useEffect(() => {
     if (!stripLogisticsDoneFromUrl || typeof window === "undefined") return;
@@ -103,7 +105,9 @@ export function SubscriptionShippingClient({
         summary={confirmedSummary}
         openEcpayInPopup={openEcpayInPopup}
         ecpayWaiting={ecpayWaiting}
-        dismissEcpayOverlay={dismissEcpayWaiting}
+        ecpayMode={ecpayMode}
+        reopenEcpayPopup={reopenEcpayPopup}
+        confirmPaidManually={confirmPaidManually}
       />
     );
   }
