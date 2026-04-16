@@ -203,6 +203,8 @@ function buildOrderPendingPaymentEmail(input: {
   subscriberPhone?: string | null;
   recipientName?: string | null;
   recipientPhone?: string | null;
+  paymentInfoText?: string | null;
+  paymentInfoHtml?: string | null;
 }): { subject: string; text: string; html: string } {
   const orderCode = input.orderId.slice(0, 8).toUpperCase();
   const subject = `Nuts & Co. 訂單待繳費 #${orderCode}`;
@@ -222,6 +224,7 @@ function buildOrderPendingPaymentEmail(input: {
     `訂單編號：${orderCode}`,
     `建立時間：${input.createdAt}`,
     `應付總額：${input.total}`,
+    ...(input.paymentInfoText ? ["", "【付款資訊】", input.paymentInfoText] : []),
     ...shippingLines,
     ...(subscriberLines.length ? ["", "【訂閱人】", ...subscriberLines] : []),
     "",
@@ -261,6 +264,11 @@ function buildOrderPendingPaymentEmail(input: {
               <div style="font-size:12px;color:#92400e;">應付總額（待入帳）</div>
               <div style="margin-top:4px;font-size:30px;line-height:1;font-weight:800;color:#b45309;">${escapeHtml(input.total)}</div>
             </div>
+            ${input.paymentInfoHtml ? `
+            <div style="margin-top:14px;padding:14px 16px;border-radius:16px;background:#fff7ed;border:1px solid #fed7aa;">
+              <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#9a3412;">PAYMENT INFO</div>
+              ${input.paymentInfoHtml}
+            </div>` : ""}
           </div>
 
           <div style="padding:24px;">
@@ -306,10 +314,64 @@ function buildOrderPendingPaymentEmail(input: {
   return { subject, text, html };
 }
 
+function firstPresent(payload: Record<string, string>, keys: string[]): string | null {
+  for (const k of keys) {
+    const v = payload[k];
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return null;
+}
+
+function derivePaymentMethodLabel(payload: Record<string, string>): string | null {
+  const explicit = firstPresent(payload, ["PaymentTypeChargeFee", "PaymentType"]);
+  if (!explicit) return null;
+  const v = explicit.toUpperCase();
+  if (v.includes("ATM") || v.includes("VACC")) return "ATM 虛擬帳號";
+  if (v.includes("CVS")) return "超商代碼";
+  if (v.includes("BARCODE")) return "超商條碼";
+  if (v.includes("CREDIT")) return "信用卡";
+  return explicit;
+}
+
+function buildPendingPaymentInfoSection(
+  payload: Record<string, string> | null | undefined,
+): { text: string | null; html: string | null } {
+  if (!payload) return { text: null, html: null };
+
+  const method = derivePaymentMethodLabel(payload);
+  const paymentNo = firstPresent(payload, ["PaymentNo", "CVSPaymentNo", "Barcode1", "Barcode2", "Barcode3"]);
+  const atmAccount = firstPresent(payload, ["vAccount", "VirtualAccount", "ATMAccount"]);
+  const bankCode = firstPresent(payload, ["BankCode", "ATMBankCode"]);
+  const expireAt = firstPresent(payload, ["ExpireDate", "ExpireTime", "ExpireDateTime"]);
+  const amount = firstPresent(payload, ["TradeAmt", "PaymentAmount", "Amount"]);
+
+  const rows: Array<[string, string | null]> = [
+    ["付款方式", method],
+    ["取號號碼", paymentNo],
+    ["ATM 虛擬帳號", atmAccount],
+    ["銀行代碼", bankCode],
+    ["繳費期限", expireAt],
+    ["應付金額", amount],
+  ];
+
+  const filtered = rows.filter(([, v]) => v && v.trim().length > 0) as Array<[string, string]>;
+  if (filtered.length === 0) return { text: null, html: null };
+
+  const text = filtered.map(([k, v]) => `${k}：${v}`).join("\n");
+  const html = filtered
+    .map(
+      ([k, v]) =>
+        `<p style="margin:6px 0 0;font-size:13px;color:#5f5a54;"><span style="font-weight:700;color:#1f2937;">${escapeHtml(k)}：</span>${escapeHtml(v)}</p>`,
+    )
+    .join("");
+  return { text, html };
+}
+
 export async function notifyOrderPendingPaymentEmail(input: {
   userId: string;
   order: Order;
   lines: OrderLineSnapshot[];
+  paymentInfoPayload?: Record<string, string> | null;
 }): Promise<void> {
   if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
     console.warn("[notifications] RESEND_API_KEY or EMAIL_FROM missing; skip pending-payment email");
@@ -336,6 +398,7 @@ export async function notifyOrderPendingPaymentEmail(input: {
   const displayName =
     user?.display_name?.trim() || input.order.recipient_name?.trim() || to;
   const shipping = buildShippingInfo(input.order);
+  const paymentInfo = buildPendingPaymentInfoSection(input.paymentInfoPayload);
   const subscriberInfo = (input.order.metadata?.subscriber_info as Record<string, string> | undefined) ?? undefined;
   const payload = buildOrderPendingPaymentEmail({
     displayName,
@@ -350,6 +413,8 @@ export async function notifyOrderPendingPaymentEmail(input: {
     subscriberPhone: subscriberInfo?.phone ?? null,
     recipientName: input.order.recipient_name ?? null,
     recipientPhone: input.order.recipient_phone ?? null,
+    paymentInfoText: paymentInfo.text,
+    paymentInfoHtml: paymentInfo.html,
   });
 
   await sendEmail({ to, ...payload });

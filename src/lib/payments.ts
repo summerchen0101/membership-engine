@@ -211,12 +211,21 @@ async function sendPaidOrderEmailIfNeeded(order: Order, payload: Record<string, 
 async function sendPendingPaymentEmailIfNeeded(order: Order): Promise<void> {
   if (hasPendingPaymentEmailSent(order)) return;
   if (order.payment_status !== "pending") return;
+  const ecpay = getEcpayMetadata(order);
+  const paymentInfoPayloadRaw = ecpay.payment_info_payload;
+  const paymentInfoPayload =
+    paymentInfoPayloadRaw && typeof paymentInfoPayloadRaw === "object" && !Array.isArray(paymentInfoPayloadRaw)
+      ? Object.fromEntries(
+          Object.entries(paymentInfoPayloadRaw as Record<string, unknown>).map(([k, v]) => [k, String(v ?? "")]),
+        )
+      : null;
 
   try {
     await notifyOrderPendingPaymentEmail({
       userId: order.user_id,
       order,
       lines: getOrderLineSnapshots(order),
+      paymentInfoPayload,
     });
 
     const sentAt = new Date().toISOString();
