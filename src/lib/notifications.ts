@@ -190,6 +190,176 @@ function buildOrderCreatedEmail(input: {
   return { subject, text, html };
 }
 
+function buildOrderPendingPaymentEmail(input: {
+  displayName: string;
+  orderId: string;
+  total: string;
+  createdAt: string;
+  linesText: string;
+  linesHtml: string;
+  shippingText?: string | null;
+  shippingHtml?: string | null;
+  subscriberName?: string | null;
+  subscriberPhone?: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
+}): { subject: string; text: string; html: string } {
+  const orderCode = input.orderId.slice(0, 8).toUpperCase();
+  const subject = `Nuts & Co. 訂單待繳費 #${orderCode}`;
+  const shippingLines = input.shippingText
+    ? ["", "【配送與收件】", ...input.shippingText.split("\n").filter(Boolean)]
+    : [];
+  const subscriberLines = [
+    input.subscriberName ? `訂閱人姓名：${input.subscriberName}` : "",
+    input.subscriberPhone ? `訂閱人電話：${input.subscriberPhone}` : "",
+  ].filter(Boolean);
+  const text = [
+    `${input.displayName} 您好，`,
+    "",
+    "您已於綠界選擇 ATM、超商代碼等非立即付款方式並完成取號。",
+    "請於截止時間前完成繳費；待實際入帳成功後，本訂單始視為正式成立，我們將再寄發訂單確認通知。",
+    "",
+    `訂單編號：${orderCode}`,
+    `建立時間：${input.createdAt}`,
+    `應付總額：${input.total}`,
+    ...shippingLines,
+    ...(subscriberLines.length ? ["", "【訂閱人】", ...subscriberLines] : []),
+    "",
+    "【明細】",
+    input.linesText,
+    "",
+    "入帳時間依銀行／超商通路而定，可能為數分鐘至數個工作天。",
+    "",
+    "Nuts & Co.",
+  ].join("\n");
+
+  const html = `
+    <div style="margin:0;padding:32px 16px;background:#f4efe8;">
+      <div style="max-width:640px;margin:0 auto;font-family:'Helvetica Neue',Arial,'Noto Sans TC',sans-serif;color:#18181b;line-height:1.7;">
+        <div style="padding:0 4px 18px;">
+          <div style="font-size:13px;letter-spacing:0.28em;font-weight:700;color:#b45309;">NUTS & CO.</div>
+          <div style="margin-top:10px;font-size:28px;line-height:1.2;font-weight:800;color:#18181b;">訂單待繳費，入帳後即成立</div>
+          <div style="margin-top:10px;font-size:15px;color:#5f5a54;">${escapeHtml(input.displayName)} 您好，您已於綠界完成非立即付款取號。請於期限內繳費；<strong style="color:#1f2937;">待款項實際入帳後，本訂單始視為正式成立</strong>，我們將再寄發訂單確認信。</div>
+        </div>
+
+        <div style="background:#ffffff;border:1px solid #fde68a;border-radius:24px;overflow:hidden;box-shadow:0 12px 32px rgba(51,36,21,0.06);">
+          <div style="padding:24px;background:linear-gradient(135deg,#fffbeb 0%,#fffdfb 55%,#f8f3ec 100%);border-bottom:1px solid #fde68a;">
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">
+              <tr>
+                <td style="vertical-align:top;padding:0 0 16px;">
+                  <div style="font-size:12px;letter-spacing:0.18em;font-weight:700;color:#92400e;">ORDER</div>
+                  <div style="margin-top:6px;font-size:20px;font-weight:800;color:#1f2937;">#${escapeHtml(orderCode)}</div>
+                </td>
+                <td style="vertical-align:top;padding:0 0 16px;text-align:right;">
+                  <div style="font-size:12px;letter-spacing:0.18em;font-weight:700;color:#92400e;">建立時間</div>
+                  <div style="margin-top:6px;font-size:15px;font-weight:600;color:#1f2937;">${escapeHtml(input.createdAt)}</div>
+                </td>
+              </tr>
+            </table>
+
+            <div style="display:inline-block;margin-top:4px;padding:14px 18px;border-radius:20px;background:#fef3c7;border:1px solid #fcd34d;">
+              <div style="font-size:12px;color:#92400e;">應付總額（待入帳）</div>
+              <div style="margin-top:4px;font-size:30px;line-height:1;font-weight:800;color:#b45309;">${escapeHtml(input.total)}</div>
+            </div>
+          </div>
+
+          <div style="padding:24px;">
+            <div style="font-size:12px;letter-spacing:0.18em;font-weight:700;color:#8a8175;">ITEMS</div>
+            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:12px;border-collapse:collapse;">
+              ${input.linesHtml}
+            </table>
+
+            ${input.shippingHtml ? `
+            <div style="margin-top:22px;padding:18px;border-radius:20px;background:#f0faf5;border:1px solid #d4eddf;">
+              <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#4a7a5c;">SHIPPING</div>
+              ${input.shippingHtml}
+            </div>` : ""}
+
+            ${(input.subscriberName || input.subscriberPhone) ? `
+            <div style="margin-top:22px;padding:18px;border-radius:20px;background:#f5f3ff;border:1px solid #ddd6fe;">
+              <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#6351dc;">訂閱人</div>
+              ${input.subscriberName ? `<p style="margin:10px 0 0;font-size:13px;color:#5f5a54;">姓名：${escapeHtml(input.subscriberName)}</p>` : ""}
+              ${input.subscriberPhone ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">電話：${escapeHtml(input.subscriberPhone)}</p>` : ""}
+            </div>` : ""}
+            ${!input.shippingHtml && (input.recipientName || input.recipientPhone) ? `
+            <div style="margin-top:22px;padding:18px;border-radius:20px;background:#faf7f2;border:1px solid #eee7db;">
+              <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#8a8175;">收件人</div>
+              ${input.recipientName ? `<p style="margin:10px 0 0;font-size:13px;color:#5f5a54;">姓名：${escapeHtml(input.recipientName)}</p>` : ""}
+              ${input.recipientPhone ? `<p style="margin:4px 0 0;font-size:13px;color:#5f5a54;">電話：${escapeHtml(input.recipientPhone)}</p>` : ""}
+            </div>` : ""}
+
+            <div style="margin-top:22px;padding:18px;border-radius:20px;background:#fffbeb;border:1px solid #fde68a;">
+              <div style="font-size:12px;letter-spacing:0.16em;font-weight:700;color:#92400e;">REMINDER</div>
+              <p style="margin:10px 0 0;font-size:14px;color:#5f5a54;">入帳完成後，您將收到「訂購確認」通知信。若已繳費仍顯示待入帳，請稍待通路回傳或與我們聯繫。</p>
+            </div>
+          </div>
+        </div>
+
+        <div style="padding:18px 6px 0;font-size:12px;color:#8a8175;">
+          <div>Nuts & Co. 堅果之間</div>
+          <div style="margin-top:4px;">這封信由系統自動寄出，如有問題歡迎直接回覆與我們聯繫。</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  return { subject, text, html };
+}
+
+export async function notifyOrderPendingPaymentEmail(input: {
+  userId: string;
+  order: Order;
+  lines: OrderLineSnapshot[];
+}): Promise<void> {
+  if (!process.env.RESEND_API_KEY || !process.env.EMAIL_FROM) {
+    console.warn("[notifications] RESEND_API_KEY or EMAIL_FROM missing; skip pending-payment email");
+    return;
+  }
+
+  const supabase = createServiceRoleClient();
+  const { data: user, error } = await supabase
+    .from("users")
+    .select("display_name, email")
+    .eq("id", input.userId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+
+  const to = user?.email?.trim() || input.order.recipient_email?.trim() || null;
+  if (!to) {
+    console.warn("[notifications] user email missing; skip pending-payment email", {
+      userId: input.userId,
+      orderId: input.order.id,
+    });
+    return;
+  }
+
+  const displayName =
+    user?.display_name?.trim() || input.order.recipient_name?.trim() || to;
+  const shipping = buildShippingInfo(input.order);
+  const subscriberInfo = (input.order.metadata?.subscriber_info as Record<string, string> | undefined) ?? undefined;
+  const payload = buildOrderPendingPaymentEmail({
+    displayName,
+    orderId: input.order.id,
+    total: formatMoney(input.order.total_cents, input.order.currency),
+    createdAt: formatDateTime(input.order.created_at),
+    linesText: orderLinesToText(input.lines, input.order.currency),
+    linesHtml: orderLinesToHtml(input.lines, input.order.currency),
+    shippingText: shipping?.text ?? null,
+    shippingHtml: shipping?.html ?? null,
+    subscriberName: subscriberInfo?.name ?? null,
+    subscriberPhone: subscriberInfo?.phone ?? null,
+    recipientName: input.order.recipient_name ?? null,
+    recipientPhone: input.order.recipient_phone ?? null,
+  });
+
+  await sendEmail({ to, ...payload });
+  console.info("[notifications] pending-payment order email sent", {
+    at: new Date().toISOString(),
+    orderId: input.order.id,
+    to,
+  });
+}
+
 export async function sendTestEmail(to: string): Promise<void> {
   const email = to.trim();
   if (!email) throw new Error("TEST_EMAIL_REQUIRED");

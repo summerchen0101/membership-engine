@@ -1,5 +1,6 @@
 "use client";
 
+import type { PaymentStatus } from "@/types/database";
 import { ECPAY_POPUP_FEATURES, ECPAY_POPUP_NAME } from "@/lib/ecpay-popup";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -8,6 +9,8 @@ export type EcpayMode = "logistics" | "payment";
 export function useEcpayPopup(opts?: {
   /** 付款成功後自動呼叫（由外部決定要 reload 還是更新 state） */
   onPaymentConfirmed?: () => void;
+  /** 非即時付款（payment_status=pending）時導向完成頁變體，不再顯示全螢幕等待 */
+  onPaymentPendingNavigate?: (orderId: string) => void;
 }) {
   const [ecpayWaiting, setEcpayWaiting] = useState(false);
   const [ecpayMode, setEcpayMode] = useState<EcpayMode>("logistics");
@@ -45,45 +48,100 @@ export function useEcpayPopup(opts?: {
     setEcpayWaiting(false);
   }, [clearAll]);
 
-  /** 開始付款輪詢：每 4 秒 call order summary，paid 後觸發 callback */
+  const applyPaymentSuccess = useCallback(() => {
+    clearAll();
+    setEcpayWaiting(false);
+    opts?.onPaymentConfirmed?.();
+  }, [clearAll, opts]);
+
+  const exitToPaymentPendingPage = useCallback(
+    (orderId: string) => {
+      clearAll();
+      setEcpayWaiting(false);
+      opts?.onPaymentPendingNavigate?.(orderId);
+    },
+    [clearAll, opts],
+  );
+
+  /** 開始付款輪詢：每 4 秒 call order summary */
   const startPaymentPolling = useCallback(
     (orderId: string) => {
       clearPaymentPoll();
-      paymentPollRef.current = setInterval(async () => {
+      const tick = async () => {
         try {
           const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/summary`);
           if (!res.ok) return;
-          const data = (await res.json()) as { payment_status?: string };
-          if (data.payment_status === "paid") {
-            clearAll();
-            setEcpayWaiting(false);
-            opts?.onPaymentConfirmed?.();
+          const data = (await res.json()) as { payment_status?: PaymentStatus };
+          const st = data.payment_status;
+          if (st === "paid") {
+            applyPaymentSuccess();
+          } else if (st === "pending") {
+            exitToPaymentPendingPage(orderId);
           }
         } catch {
           // 靜默忽略，下次繼續 poll
         }
+      };
+      void tick();
+      paymentPollRef.current = setInterval(() => {
+        void tick();
       }, 4000);
     },
-    [clearAll, clearPaymentPoll, opts],
+    [applyPaymentSuccess, clearPaymentPoll, exitToPaymentPendingPage],
   );
 
-  /** 開始監視 popup 是否關閉（logistics 模式或 payment 模式都需要） */
+  const onPaymentPopupClosed = useCallback(
+    async (orderId: string) => {
+      try {
+        const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/summary`);
+        if (res.ok) {
+          const data = (await res.json()) as { payment_status?: PaymentStatus };
+          const st = data.payment_status;
+          if (st === "paid") {
+            applyPaymentSuccess();
+            return;
+          }
+          if (st === "pending") {
+            exitToPaymentPendingPage(orderId);
+            return;
+          }
+        }
+      } catch {
+        // 僅關閉遮罩
+      }
+      clearPaymentPoll();
+      setEcpayWaiting(false);
+    },
+    [applyPaymentSuccess, clearPaymentPoll, exitToPaymentPendingPage],
+  );
+
+  /** 開始監視 popup 是否關閉 */
   const startPopupClosePoll = useCallback(
-    (w: Window) => {
+    (w: Window, ctx: { mode: EcpayMode; orderId: string | null }) => {
       clearPopupClosePoll();
       popupClosePollRef.current = setInterval(() => {
         try {
           if (w.closed) {
+            clearPopupClosePoll();
+            if (ctx.mode === "payment" && ctx.orderId) {
+              void onPaymentPopupClosed(ctx.orderId);
+            } else {
+              clearPaymentPoll();
+              setEcpayWaiting(false);
+            }
+          }
+        } catch {
+          clearPopupClosePoll();
+          if (ctx.mode === "payment" && ctx.orderId) {
+            void onPaymentPopupClosed(ctx.orderId);
+          } else {
             clearAll();
             setEcpayWaiting(false);
           }
-        } catch {
-          clearAll();
-          setEcpayWaiting(false);
         }
       }, 450);
     },
-    [clearAll, clearPopupClosePoll],
+    [clearAll, clearPaymentPoll, clearPopupClosePoll, onPaymentPopupClosed],
   );
 
   const openEcpayInPopup = useCallback(
@@ -99,14 +157,13 @@ export function useEcpayPopup(opts?: {
 
       const w = window.open(url, ECPAY_POPUP_NAME, ECPAY_POPUP_FEATURES);
       if (!w) {
-        // popup 被擋住 → 直接跳轉
         window.location.assign(url);
         return;
       }
       popupRef.current = w;
       setEcpayWaiting(true);
       clearAll();
-      startPopupClosePoll(w);
+      startPopupClosePoll(w, { mode, orderId: orderId ?? null });
       if (mode === "payment" && orderId) {
         startPaymentPolling(orderId);
       }
@@ -114,7 +171,6 @@ export function useEcpayPopup(opts?: {
     [clearAll, startPopupClosePoll, startPaymentPolling],
   );
 
-  /** 重新開啟上次的視窗（popup 被使用者關掉但尚未完成時） */
   const reopenEcpayPopup = useCallback(() => {
     const url = lastUrlRef.current;
     if (!url) return;
@@ -126,13 +182,12 @@ export function useEcpayPopup(opts?: {
     popupRef.current = w;
     setEcpayWaiting(true);
     clearAll();
-    startPopupClosePoll(w);
+    startPopupClosePoll(w, { mode: ecpayMode, orderId: ecpayOrderId });
     if (ecpayMode === "payment" && ecpayOrderId) {
       startPaymentPolling(ecpayOrderId);
     }
   }, [clearAll, ecpayMode, ecpayOrderId, startPopupClosePoll, startPaymentPolling]);
 
-  /** 使用者點「我已完成付款」→ 手動觸發一次 status check */
   const confirmPaidManually = useCallback(async () => {
     if (!ecpayOrderId) {
       window.location.reload();
@@ -141,20 +196,22 @@ export function useEcpayPopup(opts?: {
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(ecpayOrderId)}/summary`);
       if (res.ok) {
-        const data = (await res.json()) as { payment_status?: string };
-        if (data.payment_status === "paid") {
-          clearAll();
-          setEcpayWaiting(false);
-          opts?.onPaymentConfirmed?.();
+        const data = (await res.json()) as { payment_status?: PaymentStatus };
+        const st = data.payment_status;
+        if (st === "paid") {
+          applyPaymentSuccess();
+          return;
+        }
+        if (st === "pending") {
+          exitToPaymentPendingPage(ecpayOrderId);
           return;
         }
       }
     } catch {
       // ignore
     }
-    // 若 API 還沒更新 → reload 讓 server 重新取資料
     window.location.reload();
-  }, [clearAll, ecpayOrderId, opts]);
+  }, [applyPaymentSuccess, ecpayOrderId, exitToPaymentPendingPage]);
 
   useEffect(() => () => clearAll(), [clearAll]);
 

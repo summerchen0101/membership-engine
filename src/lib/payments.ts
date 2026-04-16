@@ -6,7 +6,7 @@ import {
   getEcpayConfig,
   type EcpayCheckoutParams,
 } from "@/lib/ecpay";
-import { notifyOrderCreatedEmail } from "@/lib/notifications";
+import { notifyOrderCreatedEmail, notifyOrderPendingPaymentEmail } from "@/lib/notifications";
 import { getOrderEcpayMetadata, mergeOrderEcpayMetadata } from "@/lib/order-metadata";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { getOrderLineSnapshots, type Order } from "@/types/database";
@@ -133,10 +133,33 @@ function hasOrderSuccessEmailSent(order: Order): boolean {
   return typeof ecpay.order_email_sent_at === "string" && ecpay.order_email_sent_at.length > 0;
 }
 
+function hasPendingPaymentEmailSent(order: Order): boolean {
+  const ecpay = getEcpayMetadata(order);
+  return (
+    typeof ecpay.pending_payment_email_sent_at === "string" && ecpay.pending_payment_email_sent_at.length > 0
+  );
+}
+
 async function persistOrderSuccessEmailSent(order: Order, sentAt: string): Promise<void> {
   const supabase = createServiceRoleClient();
   const metadata = {
     ...mergeOrderEcpayMetadata(order, { order_email_sent_at: sentAt }),
+  };
+
+  const { error } = await supabase
+    .from("orders")
+    .update({
+      metadata,
+      updated_at: sentAt,
+    })
+    .eq("id", order.id);
+  if (error) throw new Error(error.message);
+}
+
+async function persistPendingPaymentEmailSent(order: Order, sentAt: string): Promise<void> {
+  const supabase = createServiceRoleClient();
+  const metadata = {
+    ...mergeOrderEcpayMetadata(order, { pending_payment_email_sent_at: sentAt }),
   };
 
   const { error } = await supabase
@@ -184,6 +207,30 @@ async function sendPaidOrderEmailIfNeeded(order: Order, payload: Record<string, 
   }
 }
 
+/** 非即時取號後：寄「訂單待繳費」信（與已付款確認信分開，pending_payment_email_sent_at 防重複）。 */
+async function sendPendingPaymentEmailIfNeeded(order: Order): Promise<void> {
+  if (hasPendingPaymentEmailSent(order)) return;
+  if (order.payment_status !== "pending") return;
+
+  try {
+    await notifyOrderPendingPaymentEmail({
+      userId: order.user_id,
+      order,
+      lines: getOrderLineSnapshots(order),
+    });
+
+    const sentAt = new Date().toISOString();
+    await persistPendingPaymentEmailSent(order, sentAt);
+  } catch (notificationError) {
+    console.error("[payments] pending-payment email failed", {
+      orderId: order.id,
+      merchantTradeNo: order.merchant_trade_no ?? null,
+      error:
+        notificationError instanceof Error ? notificationError.message : String(notificationError),
+    });
+  }
+}
+
 /** ECPay ItemName — built from order line snapshots (docs: order content summary). Max length ~200 for gateway limits. */
 function orderItemName(order: Order): string {
   const lines = getOrderLineSnapshots(order);
@@ -225,6 +272,7 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
     TradeDesc: "SubscriptionOrder",
     ItemName: orderItemName(order),
     ReturnURL: `${origin}/api/payments/ecpay/return`,
+    PaymentInfoURL: `${origin}/api/payments/ecpay/payment-info`,
     // 綠界以 POST 呼叫；需 API route（RSC 頁面不支援 POST → 405）。HTML 回應可關閉金流子視窗並導回主視窗。
     OrderResultURL: `${origin}/api/payments/ecpay/order-result`,
     ChoosePayment: "ALL",
@@ -269,6 +317,51 @@ export async function prepareEcpayCheckout(orderId: string, origin: string): Pro
   order.updated_at = requestAt;
 
   return { actionUrl: config.actionUrl, fields, order };
+}
+
+/** 綠界 PaymentInfoURL：非即時付款已取號、尚未入帳。 */
+export async function markOrderPaymentPendingFromEcpay(payload: Record<string, string>): Promise<void> {
+  const merchantTradeNo = payload.MerchantTradeNo?.trim();
+  if (!merchantTradeNo) throw new Error("ECPAY_MERCHANT_TRADE_NO_MISSING");
+
+  const order = await getOrderByMerchantTradeNo(merchantTradeNo);
+  if (!order) throw new Error("ORDER_NOT_FOUND");
+  if (order.payment_status === "paid") return;
+
+  const callbackAt = new Date().toISOString();
+  const nextMetadata = {
+    ...mergeOrderEcpayMetadata(order, {
+      merchant_trade_no: payload.MerchantTradeNo ?? null,
+      trade_no: payload.TradeNo ?? null,
+      rtn_code: payload.RtnCode ?? null,
+      rtn_msg: payload.RtnMsg ?? null,
+      payment_info_payload: payload,
+      payment_info_at: callbackAt,
+    }),
+  };
+
+  const supabase = createServiceRoleClient();
+  const { error } = await supabase
+    .from("orders")
+    .update({
+      order_status: "pending_payment",
+      payment_status: "pending",
+      payment_method: "ecpay",
+      payment_provider: "ecpay",
+      merchant_trade_no: payload.MerchantTradeNo ?? order.merchant_trade_no ?? null,
+      provider_trade_no: payload.TradeNo ?? order.provider_trade_no ?? null,
+      provider_callback_at: callbackAt,
+      provider_callback_status: payload.RtnMsg ?? "payment_info",
+      metadata: nextMetadata,
+      updated_at: callbackAt,
+    })
+    .eq("id", order.id);
+  if (error) throw new Error(error.message);
+
+  const refreshed = await getOrderByMerchantTradeNo(merchantTradeNo);
+  if (refreshed) {
+    await sendPendingPaymentEmailIfNeeded(refreshed);
+  }
 }
 
 export async function markOrderPaidFromEcpay(payload: Record<string, string>): Promise<void> {

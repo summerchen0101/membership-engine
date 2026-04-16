@@ -56,19 +56,16 @@ export function EcpayWaitingOverlay({
 
         <Spinner />
 
-        {/* 標題 */}
         <p className="text-lg font-black tracking-[-0.02em] text-zinc-900">
           {isPayment ? "請在新視窗完成付款" : "請在新視窗完成收件設定"}
         </p>
 
-        {/* 說明 */}
         <p className="mt-3 text-sm leading-7 text-zinc-600">
           {isPayment
             ? "綠界視窗已開啟，請完成付款流程。付款成功後本頁會自動更新。"
             : "綠界視窗已開啟，請完成超商選店或宅配填寫。完成後本頁會自動顯示下一步。"}
         </p>
 
-        {/* 備援提示 */}
         <p className="mt-2 text-xs text-zinc-400">
           若視窗未開啟或不小心關閉，請點下方「重新開啟視窗」。
         </p>

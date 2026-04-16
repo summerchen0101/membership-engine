@@ -8,7 +8,7 @@ import { useEcpayPopup } from "../confirm/use-ecpay-popup";
 
 /** 綠界物流回跳後：訂單摘要、收件與付款。 */
 export function SubscriptionShippingClient({
-  subscriptionId: _subscriptionId,
+  subscriptionId,
   orderId,
   initialOrderSummary,
   stripLogisticsDoneFromUrl = false,
@@ -27,6 +27,14 @@ export function SubscriptionShippingClient({
   const [summaryLoading, setSummaryLoading] = useState(false);
   const { openEcpayInPopup, ecpayWaiting, ecpayMode, reopenEcpayPopup, confirmPaidManually } = useEcpayPopup({
     onPaymentConfirmed: () => window.location.reload(),
+    onPaymentPendingNavigate: (pendingOrderId) => {
+      const qs = new URLSearchParams({
+        orderId: pendingOrderId,
+        paymentPending: "1",
+      });
+      if (subscriptionId.trim()) qs.set("subscriptionId", subscriptionId.trim());
+      window.location.assign(`/subscription/complete?${qs.toString()}`);
+    },
   });
 
   useEffect(() => {

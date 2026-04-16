@@ -60,6 +60,14 @@ export function SubscriptionReviewClient({
   const effectiveOrderId = orderId || data?.order_id || "";
   const { openEcpayInPopup, ecpayWaiting, ecpayMode, reopenEcpayPopup, confirmPaidManually } = useEcpayPopup({
     onPaymentConfirmed: () => window.location.reload(),
+    onPaymentPendingNavigate: (pendingOrderId) => {
+      const qs = new URLSearchParams({
+        orderId: pendingOrderId,
+        paymentPending: "1",
+      });
+      if (subscriptionId.trim()) qs.set("subscriptionId", subscriptionId.trim());
+      window.location.assign(`/subscription/complete?${qs.toString()}`);
+    },
   });
 
   const load = useCallback(async () => {

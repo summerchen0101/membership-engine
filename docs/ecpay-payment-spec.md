@@ -268,6 +268,14 @@ After payment popup completes, the app may show:
 
 All of these should be handled gracefully in UI.
 
+### Main window during payment (subscription flow)
+
+`useEcpayPopup` shows `EcpayWaitingOverlay` while the ECPay popup is open and the client polls `GET /api/orders/{id}/summary`.
+
+- **Immediate methods (e.g. credit card):** when `payment_status` becomes `paid`, the overlay closes and `onPaymentConfirmed` runs (often `reload`).
+- **Deferred methods (ATM, convenience-store code):** ECPay posts to **`PaymentInfoURL`** (`POST /api/payments/ecpay/payment-info`); the backend sets `payment_status: pending` and sends a **pending-payment email** to the member (`metadata.ecpay.pending_payment_email_sent_at`, idempotent). The client then navigates to **`/subscription/complete?orderId=…&paymentPending=1`** for the “待繳費／入帳後訂單成立” UI.
+- **ReturnURL** (`POST /api/payments/ecpay/return`) with `RtnCode === "1"` runs `markOrderPaidFromEcpay` when payment actually settles; the usual **paid** order-confirmation email uses `order_email_sent_at` (separate from the pending email).
+
 ---
 
 ## Implementation Guidance
