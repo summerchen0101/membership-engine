@@ -36,7 +36,9 @@ export async function POST(req: Request) {
   const order = await getOrderByMerchantTradeNo(merchantTradeNo);
   const paidOk = payload.RtnCode === "1";
   const path = order
-    ? `/subscription/confirm?orderId=${encodeURIComponent(order.id)}${
+    ? `${
+        paidOk ? "/subscription/complete" : "/subscription/shipping"
+      }?orderId=${encodeURIComponent(order.id)}${
         order.subscription_id
           ? `&subscriptionId=${encodeURIComponent(order.subscription_id)}`
           : ""

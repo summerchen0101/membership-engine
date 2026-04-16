@@ -55,7 +55,7 @@ export function SubscribeForm({ selectedPlanId, selectedPlanName }: SubscribeFor
         setSubmitError("回應格式錯誤");
         return;
       }
-      router.push(`/subscription/confirm?subscriptionId=${encodeURIComponent(data.subscription_id)}`);
+      router.push(`/subscription/review?subscriptionId=${encodeURIComponent(data.subscription_id)}`);
     } catch {
       setSubmitError("網路錯誤，請稍後再試");
     } finally {

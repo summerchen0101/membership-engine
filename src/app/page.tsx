@@ -21,7 +21,7 @@ export default function Home() {
             訂閱方案（開始訂閱）
           </Link>
           <Link
-            href="/subscription/confirm"
+            href="/subscription/review"
             className="inline-flex h-11 items-center justify-center rounded-2xl border border-zinc-200 bg-white px-6 text-sm font-semibold text-zinc-800 shadow-sm transition hover:bg-zinc-50"
           >
             確認頁（Demo）

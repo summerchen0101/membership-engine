@@ -632,7 +632,7 @@ export function SubscriptionConfirmClient({
     if (st === "pending") return;
     const sid = subscriptionId.trim() || data.subscription.id;
     router.replace(
-      `/subscription/confirm?subscription_id=${encodeURIComponent(sid)}&orderId=${encodeURIComponent(oid)}`,
+      `/subscription/shipping?subscription_id=${encodeURIComponent(sid)}&orderId=${encodeURIComponent(oid)}`,
     );
   }, [data, orderId, orderLandingPhase, router, subscriptionId]);
 

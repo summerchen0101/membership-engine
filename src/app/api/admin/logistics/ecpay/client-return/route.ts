@@ -20,14 +20,14 @@ function resolveRedirectUrl(
   const raw = returnToParam?.trim();
   if (raw && raw.startsWith("/")) return raw;
   if (orderRow?.subscription_id) {
-    return `/subscription/confirm?subscriptionId=${encodeURIComponent(orderRow.subscription_id)}&orderId=${encodeURIComponent(orderId)}`;
+    return `/subscription/shipping?subscriptionId=${encodeURIComponent(orderRow.subscription_id)}&orderId=${encodeURIComponent(orderId)}`;
   }
   return `/admin/orders/${encodeURIComponent(orderId)}`;
 }
 
 /** 綠界選完物流後導回確認頁時帶上，避免 RSC 讀到舊訂單又 redirect 回綠界表單造成迴圈。 */
 function withLogisticsDoneQuery(target: string): string {
-  if (!target.startsWith("/subscription/confirm")) return target;
+  if (!target.startsWith("/subscription/shipping")) return target;
   const sep = target.includes("?") ? "&" : "?";
   return `${target}${sep}logisticsDone=1`;
 }
